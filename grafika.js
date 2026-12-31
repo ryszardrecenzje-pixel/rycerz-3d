@@ -20,7 +20,7 @@ class Przebieg {
 // Każdy wzór liczy wysokość h, kolor k, szorstkość s; z wysokości powstaje mapa normalnych i zacienienie szczelin.
 const WZORY = {
   piasek: `float w(vec2 u){ float a = fbmO(u, 5.), f = sin((u.y * 11. + fbmO(u + .3, 3.) * 2.6) * 6.2832); return a * .75 + f * .035 * smoothstep(.45, .62, fbmO(u + .7, 3.)) + szumO(u * 380., 380.) * .05 + pow(szumO(u * 90., 90.), 9.) * .16; }
-    vec4 k(vec2 u, float h){ vec3 c = mix(vec3(.36,.235,.125), vec3(.66,.49,.3), smoothstep(.2, .62, h)); c *= .82 + .36 * szumO(u * 420., 420.); c = mix(c, vec3(.3,.25,.2), smoothstep(.72, .9, szumO(u * 90., 90.)) * .7); return vec4(c, .93); }`,
+    vec4 k(vec2 u, float h){ vec3 c = mix(vec3(.31,.235,.155), vec3(.58,.475,.34), smoothstep(.2, .62, h)); c *= .82 + .36 * szumO(u * 420., 420.); c = mix(c, vec3(.3,.25,.2), smoothstep(.72, .9, szumO(u * 90., 90.)) * .7); return vec4(c, .93); }`,
   mur: `vec4 ceg(vec2 u){ float rz = floor(u.y * 8.); vec2 p = vec2(u.x * 4. + mod(rz, 2.) * .5, u.y * 8.); vec2 i = vec2(mod(floor(p.x), 4.), rz), f = fract(p); f += (vec2(szumO(u * 24., 24.), szumO(u * 24. + 9., 24.)) - .5) * vec2(.07, .12); vec2 d = min(f, 1. - f) * vec2(1.9, 1.); float r = min(d.x, d.y); return vec4(smoothstep(.02, .16, r), los2(i + 3.), los2(i + 17.), r); }
     float w(vec2 u){ vec4 c = ceg(u); float n = fbmO(u, 8.); return c.x * (.52 + c.y * .2) + n * .32 + (1. - c.x) * szumO(u * 200., 200.) * .05 - smoothstep(.62, .75, fbmO(u + .4, 12.)) * .16 * c.x; }
     vec4 k(vec2 u, float h){ vec4 c = ceg(u); vec3 b = mix(mix(vec3(.31,.27,.22), vec3(.47,.42,.34), c.y), vec3(.36,.34,.33), c.z * .6); b *= .65 + .7 * fbmO(u + .2, 16.); vec3 z = vec3(.17,.145,.115) * (.7 + .6 * szumO(u * 160., 160.)); vec3 o = mix(z, b, c.x); o = mix(o, vec3(.13,.17,.07), smoothstep(.56, .74, fbmO(u + .6, 5.)) * (.35 + .5 * (1. - c.x))); return vec4(o, .88 - .12 * c.y); }`,
@@ -68,7 +68,7 @@ export function material(t, px, py, o = {}) {
 // ---------- niebo i pogoda ----------
 const K = (h) => new THREE.Color(h);
 export const POGODY = {
-  zachod: { zenit: K('#24477f'), horyzont: K('#ff9a4d'), chmury: K('#ffc79a'), cien: K('#5b4a63'), pokrycie: 0.52, kolor: K('#ffbf7d'), moc: 5.2, kier: [-0.62, 0.36, 0.5], pole: K('#8fa6d8'), ziemia: K('#7a5434'), polMoc: 0.55, mgla: K('#d79a6a'), gestosc: 0.0042, eksp: 1, smugi: 0.85, deszcz: 0, gwiazdy: 0, ognie: 1, odb: 0.75, mokro: 0 },
+  zachod: { zenit: K('#24477f'), horyzont: K('#f2a869'), chmury: K('#ffc79a'), cien: K('#5b4a63'), pokrycie: 0.52, kolor: K('#ffd3a3'), moc: 5, kier: [-0.62, 0.36, 0.5], pole: K('#8fa6d8'), ziemia: K('#7a5434'), polMoc: 0.55, mgla: K('#d79a6a'), gestosc: 0.0042, eksp: 1, smugi: 0.85, deszcz: 0, gwiazdy: 0, ognie: 1, odb: 0.75, mokro: 0 },
   noc:    { zenit: K('#050b1c'), horyzont: K('#1c2f57'), chmury: K('#33466f'), cien: K('#0a1022'), pokrycie: 0.4, kolor: K('#9fbcff'), moc: 1.7, kier: [0.45, 0.62, 0.42], pole: K('#4a68ad'), ziemia: K('#1c1a24'), polMoc: 1, mgla: K('#16223f'), gestosc: 0.007, eksp: 1.4, smugi: 0.4, deszcz: 0, gwiazdy: 1, ognie: 1.9, odb: 0.9, mokro: 0 },
   burza:  { zenit: K('#20262f'), horyzont: K('#66727f'), chmury: K('#7f8a96'), cien: K('#1b2028'), pokrycie: 0.86, kolor: K('#c5d4e6'), moc: 1.5, kier: [-0.4, 0.7, 0.35], pole: K('#8fa3bb'), ziemia: K('#3a332c'), polMoc: 1.15, mgla: K('#59646f'), gestosc: 0.014, eksp: 1.15, smugi: 0, deszcz: 1, gwiazdy: 0, ognie: 1.8, odb: 1, mokro: 1 },
   swit:   { zenit: K('#5c86bd'), horyzont: K('#ffd9b8'), chmury: K('#fff0e2'), cien: K('#8b93ad'), pokrycie: 0.46, kolor: K('#ffe2bd'), moc: 4.4, kier: [0.68, 0.3, 0.42], pole: K('#b6cdf0'), ziemia: K('#8a6b4a'), polMoc: 0.7, mgla: K('#e4c9b4'), gestosc: 0.012, eksp: 0.92, smugi: 1, deszcz: 0, gwiazdy: 0, ognie: 0.8, odb: 0.8, mokro: 0.25 },
@@ -131,11 +131,11 @@ export class Obraz {
       vec3 aces(vec3 v){ v = mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777) * v; vec3 a = v * (v + .0245786) - .000090537, b = v * (.983729 * v + .432951) + .238081; return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602) * (a / b), 0., 1.); }
       void main(){ vec2 r = u - .5; float r2 = dot(r, r); vec2 ab = r * r2 * (.0016 + bol * .012);
         vec3 c = vec3(texture2D(t, u + ab).r, texture2D(t, u).g, texture2D(t, u - ab).b);
-        vec3 s = (texture2D(t, u + vec2(px.x, 0.)).rgb + texture2D(t, u - vec2(px.x, 0.)).rgb + texture2D(t, u + vec2(0., px.y)).rgb + texture2D(t, u - vec2(0., px.y)).rgb) * .25; c = max(vec3(0.), c + clamp(c - s, -.25, .25) * .35);
+        vec3 s = (texture2D(t, u + vec2(px.x, 0.)).rgb + texture2D(t, u - vec2(px.x, 0.)).rgb + texture2D(t, u + vec2(0., px.y)).rgb + texture2D(t, u - vec2(0., px.y)).rgb) * .25; c = max(vec3(0.), c + clamp(c - s, -.2, .2) * .22);
         float j = dot(c, vec3(.3,.6,.1)), a = texture2D(ao, u).r; c *= mix(vec3(a), vec3(1.), smoothstep(1.2, 4., j)) * mix(vec3(1.), vec3(1.06, 1., .94), 1. - a);
         c += texture2D(bl, u).rgb * .055 + texture2D(sm, u).rgb * kSm;
         c = aces(c * eksp * 1.55); float l = dot(c, vec3(.2126,.7152,.0722));
-        c = mix(vec3(l), c, 1.12 - bol * .3); c = mix(c * vec3(.93,.98,1.09), c * vec3(1.05,1.,.93), smoothstep(.1, .7, l)); c = mix(c, c * c * (3. - 2. * c), .28);
+        c = mix(vec3(l), c, 1.12 - bol * .3); c = mix(c * vec3(.96,.99,1.05), c * vec3(1.02,1.,.97), smoothstep(.1, .7, l)); c = mix(c, c * c * (3. - 2. * c), .28);
         c = mix(c, vec3(l) * vec3(1.35,.5,.34) + c * .25, szal * smoothstep(.02, .5, r2) * .85); c *= 1. - smoothstep(.12, .75, r2) * .72;
         c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1./2.4)) - .055, step(.0031308, c)); c += (los2(gl_FragCoord.xy + fract(czas) * 317.) - .5) * (.02 + noc * .012); gl_FragColor = vec4(c, 1.); }`,
       { t: V(this.sc.texture), gl: V(this.sc.depthTexture), ao: V(null), bl: V(null), sm: V(this.sm.texture), px: V(new THREE.Vector2()), czas: V(0), eksp: V(1), bol: V(0), szal: V(0), noc: V(0), kSm: V(new THREE.Color()) });

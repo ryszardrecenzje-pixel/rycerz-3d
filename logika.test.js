@@ -166,3 +166,31 @@ test('kopnięty w mur dostaje dodatkowe rany', () => {
 test('każdy wróg z każdej fali do 30 ma dane i da się go postawić', () => {
   const s = nowySwiat(ziarno(4)); for (let n = 1; n <= 30; n++) for (const r of skladFali(n)) assert.ok(dodajWroga(s, r).hp > 0);
 });
+
+const zagraj = (klawisze, rodzaj = 'piechur', z = 1.9) => { // naciska kolejne klawisze tak szybko, jak gra pozwala
+  const { s, g, w } = pojedynek(['miecz'], rodzaj, z), ruchy = []; let i = 0, max = 0;
+  for (let n = 0; n < 360; n++) {
+    const k = klawisze[i], nr = g.seria; krok(s, DT, { kat: 0, atak: k === 'J', mocny: k === 'U', kop: k === 'O' });
+    if (g.seria !== nr) { ruchy.push(g.akcja.ruch); i++; } max = Math.max(max, w.y); g.kondycja = 100;
+  }
+  return { ruchy, max, w, g, s };
+};
+test('combo: kolejność klawiszy wybiera ruch, a przerwa zaczyna od nowa', () => {
+  assert.deepEqual(zagraj('JJJJJ').ruchy, ['prawo', 'lewo', 'gora', 'mlyn', 'prawo']);
+  assert.deepEqual(zagraj('JU').ruchy, ['prawo', 'przeszycie']);
+  assert.deepEqual(zagraj('JJJU').ruchy.at(-1), 'wir'); assert.deepEqual(zagraj('JJO').ruchy.at(-1), 'kopObrot'); assert.deepEqual(zagraj('UJJU').ruchy, ['mocny', 'prawo', 'lewo', 'podrzut']);
+  const { s, g } = pojedynek(['miecz']); krok(s, DT, { atak: true, kat: 0 }); biegnij(s, 100, { kat: 0 }); krok(s, DT, { atak: true, kat: 0 }); assert.equal(g.akcja.ruch, 'prawo');
+});
+test('podrzut wynosi wroga w powietrze, a grawitacja sprowadza go na ziemię i kładzie', () => {
+  const { max, w } = zagraj('JJU'); assert.ok(max > 1 && max < 4, String(max)); assert.equal(w.y, 0);
+  assert.equal(zagraj('JJU', 'kat').max, 0);
+});
+test('wir trafia kilka razy', () => {
+  const { s, w, g } = pojedynek(['miecz'], 'piechur', 1.5); g.ciag = 'JJJ'; g.ciagCzas = 1; let n = 0;
+  for (let i = 0; i < 120; i++) { krok(s, DT, { mocny: i === 0, kat: 0 }); w.x = w.vx = w.vz = 0; w.z = 1.5; n += s.zdarzenia.filter((e) => e.typ === 'trafienie').length; } assert.equal(n, 3);
+});
+test('skok: rycerz wraca na ziemię, w powietrzu cios wroga go mija, a uderzenie spada przy lądowaniu', () => {
+  const { s, g, w } = pojedynek(['miecz'], 'piechur', 1.6); w.atak = 0.3; krok(s, DT, { skok: true, kat: 0 }); let max = 0; for (let i = 0; i < 70; i++) { krok(s, DT, { kat: 0 }); max = Math.max(max, g.y); }
+  assert.ok(max > 0.8 && max < 1.5); assert.equal(g.y, 0); assert.equal(g.hp, 100);
+  krok(s, DT, { skok: true, kat: 0 }); biegnij(s, 10, { kat: 0 }); krok(s, DT, { atak: true, kat: 0 }); assert.equal(g.akcja.ruch, 'grom'); const h = w.hp; let y = 9; for (let i = 0; i < 60 && w.hp === h; i++) { krok(s, DT, { kat: 0 }); y = g.y; } assert.ok(w.hp < h); assert.equal(y, 0);
+});

@@ -6,6 +6,7 @@ import { modelBroni } from './bronie.js';
 import { zbudujArene } from './arena.js';
 import { Niebo, Obraz, MOKRO } from './grafika.js';
 import { Czastki } from './czastki.js';
+import { rozluznij, SmugaOstrza, OSTRZE } from './ruch.js';
 import * as dzwiek from './dzwiek.js';
 
 const $ = (q) => document.querySelector(q), { PI, sin, cos, min, max } = Math, KROK = 1 / 60, KLUCZ = 'rycerz3d-rekord';
@@ -22,12 +23,14 @@ let s = nowySwiat(), gra = false, yaw = 0, pochyl = -0.12, wstrzas = 0, zapal = 
 try { rekord = +localStorage.getItem(KLUCZ) || 0; } catch { /* bez zapisu */ }
 const rycerz = postac(scena, 'rycerz', 1.85);
 let wybor = false, bol = 0; // wybor: otwarty wybór daru
-const wrogowie = new Map(), beczki = new Map(), pociski = new Map(), lezace = new Map(), padajacy = [];
+let tempo = 1; // zwolnienie czasu po ostatnim ciosie fali
+const smugaO = new SmugaOstrza(scena), wrogowie = new Map(), beczki = new Map(), pociski = new Map(), lezace = new Map(), padajacy = [];
 let cel = { x: 0, y: 1, z: 10 }, wrogCel = null, kc = 0, bezMyszy = 9, autoKam = true; // kc: kąt ciała; bezMyszy: sekundy od ostatniego ruchu myszy
 
 // ---------- sterowanie ----------
-const kl = new Set(), jednorazowe = {}, bufor = { atak: 0, mocny: 0, kop: 0, rzut: 0, unik: 0 }; let mysz = false; // bufor: przycisk wciśnięty za wcześnie czeka na swoją kolej
-const naciskaj = (co) => { bufor[co] = 0.35; };
+const kl = new Set(), jednorazowe = {}, ciosy = [], bufor = { rzut: 0, unik: 0, skok: 0 }; let mysz = false; // bufor: przycisk wciśnięty za wcześnie czeka na swoją kolej
+// Ciosy czekają w kolejce w takiej kolejności, w jakiej je wciśnięto, inaczej szybkie J J U gubiłoby środkowy.
+const naciskaj = (co) => { if (co in bufor) bufor[co] = 0.35; else if (ciosy.length < 3) ciosy.push({ co, t: 0.35 }); };
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyM' && !e.repeat) return komunikat(dzwiek.przelacz() ? 'Dźwięk włączony' : 'Dźwięk wyłączony', 1000);
   if (wybor) { const n = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (n) wezDar(n[1] - 1); return; }
@@ -35,7 +38,8 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Escape') return pauza();
   kl.add(e.code); if (e.repeat) return;
-  if (['Space', 'KeyL', 'ShiftLeft', 'ShiftRight'].includes(e.code)) naciskaj('unik');
+  if (e.code === 'Space') naciskaj('skok');
+  if (['KeyL', 'ShiftLeft', 'ShiftRight'].includes(e.code)) naciskaj('unik');
   if (e.code === 'KeyJ') naciskaj('atak'); if (e.code === 'KeyK') naciskaj('rzut'); if (e.code === 'KeyU' || e.code === 'KeyR') naciskaj('mocny'); if (e.code === 'KeyO' || e.code === 'KeyC') naciskaj('kop'); if (e.code === 'KeyP' || e.code === 'KeyX') jednorazowe.szal = true; if (e.code === 'KeyE') jednorazowe.podnies = true;
   if (e.code === 'KeyQ') { autoKam = !autoKam; komunikat(autoKam ? 'Kamera podąża za wrogiem' : 'Kamera tylko z myszy', 1200); }
   const n = /^Digit([123])$/.exec(e.code); if (n) jednorazowe.miejsce = n[1] - 1;
@@ -69,12 +73,14 @@ function wejscie(dt) {
   const celuje = g.naciag > 0 || g.akcja?.rodzaj === 'rzut' || bufor.rzut > 0 || (luk && mysz), doWroga = wrogCel && Math.hypot(wrogCel.x - g.x, wrogCel.z - g.z) < (g.akcja ? 5 : 6.5);
   const chce = celuje ? Math.atan2(cel.x - g.x, cel.z - g.z) : doWroga ? Math.atan2(wrogCel.x - g.x, wrogCel.z - g.z) : dx || dz ? Math.atan2(dx, dz) : kc;
   kc += roznica(chce, kc) * min(1, dt * (g.akcja || celuje || blok ? 24 : 13));
-  const trzyma = mysz || kl.has('KeyJ'), we = { dx, dz, kat: kc, cel, atak: jednorazowe.miejsce == null && (trzyma || (bufor.atak > 0 && !luk)), blok, mocny: bufor.mocny > 0, kop: bufor.kop > 0, rzut: bufor.rzut > 0, unik: bufor.unik > 0, ...jednorazowe };
-  if (!g.akcja) for (const k in jednorazowe) delete jednorazowe[k]; // zmiana broni w trakcie ciosu czeka na jego koniec
+  const trzyma = mysz || kl.has('KeyJ'), we = { dx, dz, kat: kc, cel, atak: jednorazowe.miejsce == null && (trzyma || (ciosy[0]?.co === 'atak' && !luk)), blok, mocny: ciosy[0]?.co === 'mocny', kop: ciosy[0]?.co === 'kop', rzut: bufor.rzut > 0, unik: bufor.unik > 0, skok: bufor.skok > 0, ...jednorazowe };
+  if (!g.akcja || g.akcja.t >= g.akcja.czas) for (const k in jednorazowe) delete jednorazowe[k]; // zmiana broni w trakcie ciosu czeka na jego koniec
   for (const k in bufor) bufor[k] = max(0, bufor[k] - dt);
+  if (!g.akcja || g.akcja.t >= g.akcja.czas) { for (const q of ciosy) q.t -= dt; while (ciosy[0]?.t <= 0 || (luk && ciosy[0]?.co === 'atak')) ciosy.shift(); }
   return we;
 }
-function poKroku() { const g = s.gracz; if (g.akcja?.rodzaj === 'cios') bufor.atak = bufor.mocny = 0; if (g.akcja?.rodzaj === 'kop') bufor.kop = 0; if (g.akcja?.rodzaj === 'rzut') bufor.rzut = 0; if (g.unik > 0) bufor.unik = 0; }
+let ostatniaAkcja = null;
+function poKroku() { const g = s.gracz; const nowy = g.akcja && g.akcja !== ostatniaAkcja; ostatniaAkcja = g.akcja; if (nowy && g.akcja.rodzaj !== 'rzut') ciosy.shift(); if (g.vy > 0) bufor.skok = 0; if (g.akcja?.rodzaj === 'rzut') bufor.rzut = 0; if (g.unik > 0) { bufor.unik = 0; if (g.unik > 0.3) ciosy.length = 0; } }
 function menu(tytul, opis, guzik) { $('#menu').hidden = false; $('#tytul').textContent = tytul; $('#opis').textContent = opis; $('#graj').textContent = guzik; $('#rekord').textContent = rekord ? `Rekord: ${rekord} pkt` : ''; $('#graj').focus(); }
 function pauza() { if (!gra || wybor) return; dzwiek.cisza(); gra = false; kl.clear(); mysz = false; if (document.pointerLockElement) document.exitPointerLock(); if (s.stan !== 'koniec') menu('Pauza', `Fala ${s.fala}, ${Math.round(s.punkty)} punktów.`, 'Wróć do walki'); }
 function pokazDary() {
@@ -86,7 +92,7 @@ $('#dary').addEventListener('click', (e) => { const b = e.target.closest('button
 const blokadaMyszy = () => rysownik.domElement.requestPointerLock?.()?.catch?.(() => { /* bez blokady kursora mysz dalej działa */ });
 $('#graj').addEventListener('click', () => {
   dzwiek.wlacz();
-  if (s.stan === 'koniec') { s = nowySwiat(); yaw = kc = 0; pochyl = -0.12; wrogCel = null; for (const o of wrogowie.values()) o.usun(); wrogowie.clear(); for (const m of [pociski, lezace]) { for (const o of m.values()) scena.remove(o); m.clear(); } for (const q of padajacy) q.p.usun(); padajacy.length = 0; for (const q of kawalki) scena.remove(q.o); kawalki.length = 0; fontanny.length = 0; rycerz.krew.value = 0; plamy.forEach((q) => { q.r = 0; }); plamyBrudne = true; rycerz.grupa.rotation.set(0, 0, 0); for (const o of beczki.values()) scena.remove(o); beczki.clear(); for (let i = 0; i < ILE_S; i++) siatkaS.setMatrixAt(i, mac.makeScale(0, 0, 0)); siatkaS.instanceMatrix.needsUpdate = true; niebo.ustaw('zachod'); }
+  if (s.stan === 'koniec') { s = nowySwiat(); yaw = kc = 0; pochyl = -0.12; wrogCel = null; for (const o of wrogowie.values()) o.usun(); wrogowie.clear(); for (const m of [pociski, lezace]) { for (const o of m.values()) scena.remove(o); m.clear(); } for (const q of padajacy) q.p.usun(); padajacy.length = 0; for (const q of kawalki) scena.remove(q.o); kawalki.length = 0; fontanny.length = 0; rycerz.krew.value = 0; plamy.forEach((q) => { q.r = 0; }); plamyBrudne = true; rycerz.rag = null; rycerz.stopy = null; rycerz.grupa.rotation.set(0, 0, 0); rycerz.cialo.rotation.set(0, 0, 0); for (const q of [rycerz.tulow, rycerz.glowa]) q.rotation.set(0, 0, 0); tempo = 1; for (const o of beczki.values()) scena.remove(o); beczki.clear(); for (let i = 0; i < ILE_S; i++) siatkaS.setMatrixAt(i, mac.makeScale(0, 0, 0)); siatkaS.instanceMatrix.needsUpdate = true; niebo.ustaw('zachod'); }
   $('#menu').hidden = true; gra = true; $('#graj').blur();
   blokadaMyszy();
 });
@@ -97,10 +103,11 @@ const mac = new THREE.Matrix4();
 const ILE_S = 260, texSlad = (() => { const p = document.createElement('canvas'); p.width = 64; p.height = 128; const c = p.getContext('2d'); c.filter = 'blur(4px)'; c.fillStyle = '#fff'; c.beginPath(); c.ellipse(32, 42, 17, 27, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(32, 97, 13, 16, 0, 0, 7); c.fill(); return new THREE.CanvasTexture(p); })();
 const siatkaS = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.17, 0.36).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#1a0f06', map: texSlad, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), ILE_S); siatkaS.frustumCulled = false; for (let i = 0; i < ILE_S; i++) siatkaS.setMatrixAt(i, mac.makeScale(0, 0, 0)); scena.add(siatkaS); let ns = 0;
 function slad(p, moj) {
-  const f = Math.floor(p.faza / PI); if (f === p.stopa || p.chod < 0.35) return; p.stopa = f;
-  const k = p.grupa.rotation.y, b = f % 2 ? 0.1 : -0.1, x = p.grupa.position.x + cos(k) * b, q = p.grupa.position.z - sin(k) * b;
-  mac.makeRotationY(k).setPosition(x, 0.008 + ns * 0.00001, q); siatkaS.setMatrixAt(ns, mac); siatkaS.instanceMatrix.needsUpdate = true; ns = (ns + 1) % ILE_S;
-  if (MOKRO.value < 0.5) czastki.kurz(x, q, moj ? 2 : 1, 0.5, 0.28); else czastki.iskry(x, 0.05, q, 3, 1.4, [0.5, 0.6, 0.7]); if (moj) dzwiek.graj('krok');
+  for (const q of p.slady ?? []) {
+    mac.makeRotationY(q.kat).setPosition(q.x, 0.008 + ns * 0.00001, q.z); siatkaS.setMatrixAt(ns, mac); siatkaS.instanceMatrix.needsUpdate = true; ns = (ns + 1) % ILE_S;
+    if (MOKRO.value < 0.5) czastki.kurz(q.x, q.z, moj ? 2 : 1, 0.5, 0.28); else czastki.iskry(q.x, 0.05, q.z, 3, 1.4, [0.5, 0.6, 0.7]); if (moj) dzwiek.graj('krok');
+  }
+  p.slady = [];
 }
 // Krew: krople w locie, plamy na piasku, fontanny z ran i odcięte części ciała.
 const ILE_K = 700, krople = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), KREW, ILE_K), kd = Array.from({ length: ILE_K }, () => ({ t: 0 })), ILE_P = 320, geoP = new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), siatkaPlam = new THREE.InstancedMesh(geoP, new THREE.MeshStandardMaterial({ color: '#4a0306', map: PLUSK, transparent: true, depthWrite: false, roughness: 0.75, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -2 }), ILE_P), plamy = Array.from({ length: ILE_P }, () => ({ x: 0, z: 0, r: 0, max: 0, k: 0 })), fontanny = [], kawalki = [], qt = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), OY = new THREE.Vector3(0, 1, 0);
@@ -122,9 +129,9 @@ function krokKrwi(d) {
     q.t += d; const o = q.o.position; if (q.lezy) continue;
     q.vy -= 9.8 * d; o.x += q.vx * d; o.y += q.vy * d; o.z += q.vz * d; q.o.rotateOnWorldAxis(q.os, q.w * d);
     const R = Math.hypot(o.x, o.z); if (R > ARENA - 0.3) { o.x *= (ARENA - 0.3) / R; o.z *= (ARENA - 0.3) / R; q.vx *= -0.3; q.vz *= -0.3; }
-    if (o.y < q.r) { o.y = q.r; if (q.vy < -1) plama(o.x, o.z, 0.1 + Math.random() * 0.12); q.vy *= -0.32; q.vx *= 0.6; q.vz *= 0.6; q.w *= 0.55; if (Math.abs(q.vy) < 0.35) { q.lezy = true; v1.set(0, 1, 0).applyQuaternion(q.o.quaternion); if (!q.glowa) { qt.setFromUnitVectors(v1, v2.set(v1.x, 0, v1.z).normalize()); q.o.quaternion.premultiply(qt); } plama(o.x, o.z, 0.24, 2); } }
+    if (o.y < q.r) { o.y = q.r; if (q.vy < -1 && !q.deska) plama(o.x, o.z, 0.1 + Math.random() * 0.12); q.vy *= -0.32; q.vx *= 0.6; q.vz *= 0.6; q.w *= 0.55; if (Math.abs(q.vy) < 0.35) { q.lezy = true; v1.set(0, 1, 0).applyQuaternion(q.o.quaternion); if (!q.glowa) { qt.setFromUnitVectors(v1, v2.set(v1.x, 0, v1.z).normalize()); q.o.quaternion.premultiply(qt); } if (!q.deska) plama(o.x, o.z, 0.24, 2); } }
   }
-  while (kawalki.length > 14) scena.remove(kawalki.shift().o);
+  while (kawalki.length > 44) scena.remove(kawalki.shift().o);
 }
 krokKrwi(0);
 // Modele i shadery wrogów powstają przed startem, żeby gra nie zacinała się przy ich pierwszym wejściu.
@@ -135,14 +142,11 @@ function utnij(p, czesc, kat) {
   kawalki.push({ o: u.obiekt, vx: sin(kat) * 1.6 + sin(b) * 1.3, vy: gl ? 3.4 : 2.4, vz: cos(kat) * 1.6 + cos(b) * 1.3, w: 5 + Math.random() * 6, os: new THREE.Vector3(cos(kat), 0.3, -sin(kat)).normalize(), r: gl ? 0.1 : 0.06, t: 0, glowa: gl });
   tryskaj(v1.x, v1.y, v1.z, kat, 70, 3.2, 1.2, 2.2); fontanny.push({ o: u.rana, t: gl ? 3.2 : 2.4, czas: gl ? 3.2 : 2.4, znak: gl ? 1 : -1, reszta: 0 });
 }
-// Smuga za bronią gaśnie wzdłuż łuku ciosu.
-const smugi = [], cieniujSmuge = (m) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 1 }, kolor: { value: m } }, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec3 p; uniform float t; uniform vec3 kolor; void main(){ float r = length(p.xy), a = atan(p.x, p.y) * .5 + .5; gl_FragColor = vec4(kolor * t * smoothstep(0., 1., a) * smoothstep(1.1, 2.6, r), 1.); }' });
-function smuga(typ, kierunek, mocny) { const b = BRONIE[typ], m = new THREE.Mesh(new THREE.RingGeometry(b.zasieg * 0.74, b.zasieg, 36, 1, PI / 2 - b.luk, b.luk * 2), cieniujSmuge(new THREE.Color().setRGB(...(s.gracz.szalCzas > 0 ? [3.4, 0.5, 0.15] : mocny ? [2.4, 1.7, 0.8] : [1.1, 1.05, 0.95])))); m.rotation.set(-PI / 2 + PI, 0, 0); const g = new THREE.Group(); g.add(m); g.position.set(s.gracz.x, 1.15, s.gracz.z); g.rotation.set(0, s.gracz.kat, kierunek * (mocny ? 0.9 : 0.25), 'YXZ'); if (kierunek < 0) m.scale.x = -1; scena.add(g); smugi.push({ g, m, t: 0.16 }); }
 let czasKom; function komunikat(t, ms = 2600) { const k = $('#komunikat'); k.textContent = t; k.style.opacity = 1; clearTimeout(czasKom); czasKom = setTimeout(() => { k.style.opacity = 0; }, ms); }
 const NAZWY = { strzaly: 'Strzały', mikstura: 'Mikstura życia' };
 function reaguj(e) {
   const w = wrogowie.get(e.id);
-  if (e.typ === 'trafienie') { const tnie = BRONIE[e.bron]?.tnie || e.bron === 'strzala' || e.bron === 'wlocznia'; dzwiek.graj(tnie ? 'ciecie' : 'cialo', 1); const kopie = e.bron === 'kop' || e.bron === 'mur', kr = tnie ? 1 : 0.6; if (w) { w.krew.value = min(1, w.krew.value + 0.3 * kr); w.szarpniecie = 5 + e.ile * 0.08; } tryskaj(e.x - sin(e.kat) * 0.15, e.y, e.z - cos(e.kat) * 0.15, e.kat, Math.round((tnie ? 46 : kopie ? 5 : 26) * (e.glowa ? 1.7 : 1)), 2.8); tryskaj(e.x, e.y, e.z, e.kat + PI, 10, 1.6, 1.3); czastki.iskry(e.x, e.y, e.z, e.mocny ? 22 : 9, 5); if (e.ile > 50) czastki.kurz(e.x, e.z, 8, 2, 0.5); if (e.bron === 'kop') wstrzas = max(wstrzas, 0.08); if (rycerz.krewBroni && e.bron === s.gracz.akcja?.bron) { rycerz.krewBroni.value = min(1, rycerz.krewBroni.value + 0.28); rycerz.krew.value = min(0.75, rycerz.krew.value + 0.035); } wstrzas = max(wstrzas, e.ile > 50 ? 0.12 : 0.05); zatrzymanie = e.ile > 50 ? 0.06 : 0.025; if (e.glowa) komunikat('W głowę!', 700); $('#celownik').style.transform = 'scale(1.6)'; setTimeout(() => { $('#celownik').style.transform = ''; }, 90); }
+  if (e.typ === 'trafienie') { const tnie = BRONIE[e.bron]?.tnie || e.bron === 'strzala' || e.bron === 'wlocznia'; dzwiek.graj(tnie ? 'ciecie' : 'cialo', 1); const kopie = e.bron === 'kop' || e.bron === 'mur', kr = tnie ? 1 : 0.6; if (w) { w.krew.value = min(1, w.krew.value + 0.3 * kr); w.szarpniecie = 5 + e.ile * 0.08; w.pchniecie = { kat: e.kat, moc: min(9, 3 + e.ile * 0.07) }; } tryskaj(e.x - sin(e.kat) * 0.15, e.y, e.z - cos(e.kat) * 0.15, e.kat, Math.round((tnie ? 46 : kopie ? 5 : 26) * (e.glowa ? 1.7 : 1)), 2.8); tryskaj(e.x, e.y, e.z, e.kat + PI, 10, 1.6, 1.3); czastki.iskry(e.x, e.y, e.z, e.mocny ? 22 : 9, 5); if (e.ile > 50) czastki.kurz(e.x, e.z, 8, 2, 0.5); if (e.bron === 'kop') wstrzas = max(wstrzas, 0.08); if (rycerz.krewBroni && e.bron === s.gracz.akcja?.bron) { rycerz.krewBroni.value = min(1, rycerz.krewBroni.value + 0.28); rycerz.krew.value = min(0.75, rycerz.krew.value + 0.035); } wstrzas = max(wstrzas, e.ile > 50 ? 0.12 : 0.05); zatrzymanie = e.ile > 50 ? 0.06 : 0.025; if (e.glowa) komunikat('W głowę!', 700); $('#celownik').style.transform = 'scale(1.6)'; setTimeout(() => { $('#celownik').style.transform = ''; }, 90); }
   if (e.typ === 'zablokowane') { czastki.iskry(e.x + sin(s.gracz.kat) * -0.4, e.y, e.z - cos(s.gracz.kat) * 0.4, 26, 6); dzwiek.graj('stal'); wstrzas = max(wstrzas, 0.05); if (w) w.szarpniecie = 6; podpowiedz('garda', 'Tarczę łamie mocny cios (U) albo kopniak (O)'); }
   if (e.typ === 'przelamanie') { czastki.iskry(e.x, e.y, e.z, 50, 8); dzwiek.graj('blok'); komunikat('Garda złamana!', 700); }
   if (e.typ === 'parowanie') { const g = s.gracz; czastki.iskry(g.x + sin(g.kat) * 0.7, 1.3, g.z + cos(g.kat) * 0.7, 70, 9, [7, 5.5, 3]); dzwiek.graj('parowanie'); zatrzymanie = 0.1; wstrzas = 0.1; zapal = max(zapal, 0.7); komunikat('Parowanie!', 700); }
@@ -150,12 +154,17 @@ function reaguj(e) {
   if (e.typ === 'gardaGracza') { komunikat('Twoja garda pękła!', 900); dzwiek.graj('blok'); }
   if (e.typ === 'grozba') { dzwiek.graj('grozba'); podpowiedz('grozba', 'Czerwony błysk: tego ciosu nie zablokujesz, zrób unik (L)'); }
   if (e.typ === 'oMur') { czastki.kurz(e.x, e.z, 14, 2.5, 0.7); dzwiek.graj('cialo', 1.4); wstrzas = max(wstrzas, 0.12); }
-  if (e.typ === 'wybuch') { czastki.wybuch(e.x, e.z); dzwiek.graj('wybuch'); wstrzas = 0.45; zapal = 1; blyskW.position.set(e.x, 1.6, e.z); blyskW.intensity = 320; plamaSpal(e.x, e.z); }
+  if (e.typ === 'wybuch') { czastki.wybuch(e.x, e.z); dzwiek.graj('wybuch'); wstrzas = 0.45; zapal = 1; blyskW.position.set(e.x, 1.6, e.z); blyskW.intensity = 320; plamaSpal(e.x, e.z);
+    for (let i = 0; i < 14; i++) { const o = new THREE.Mesh(geoDeska, i % 5 ? arena.deski : matObrecz), k = Math.random() * 6.28, v = 3 + Math.random() * 6; o.castShadow = true; o.scale.set(0.6 + Math.random() * 0.6, 1, 0.4 + Math.random() * 0.8); o.position.set(e.x, 0.6, e.z); scena.add(o); kawalki.push({ o, vx: sin(k) * v, vy: 3 + Math.random() * 6, vz: cos(k) * v, w: 8 + Math.random() * 12, os: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), r: 0.05, t: 0, deska: true, glowa: true }); } }
+  if (e.typ === 'skok') dzwiek.graj('unik'); if (e.typ === 'ladowanie') { dzwiek.graj('krok'); czastki.kurz(s.gracz.x, s.gracz.z, 8, 1.8, 0.45); wstrzas = max(wstrzas, 0.04); }
+  if (e.typ === 'grom') { dzwiek.graj('cialo', 1.5); czastki.kurz(e.x, e.z, 34, 5.5, 0.9); czastki.iskry(e.x, 0.2, e.z, 40, 7); wstrzas = 0.28; }
+  if (e.typ === 'upadek') { dzwiek.graj('cialo', 1); czastki.kurz(e.x, e.z, 12, 2, 0.6); wstrzas = max(wstrzas, 0.06); }
+  if (e.typ === 'zamach' && e.nazwa) combo(e.nazwa);
   if (e.typ === 'zamach') dzwiek.graj('zamach', e.mocny); if (e.typ === 'strzal') dzwiek.graj('cieciwa'); if (e.typ === 'rzut') dzwiek.graj('zamach', true);
   if (e.typ === 'unik') { dzwiek.graj('unik'); czastki.kurz(s.gracz.x, s.gracz.z, 9, 2, 0.5); }
   if (e.typ === 'szal') { dzwiek.graj('szal'); komunikat('SZAŁ!', 1200); czastki.iskry(s.gracz.x, 1.2, s.gracz.z, 90, 7, [8, 1.6, 0.4]); zapal = 1; }
   if (e.typ === 'uciecie' && w) { utnij(w, e.czesc, e.kat); zapal = 1; zatrzymanie = 0.09; }
-  if (e.typ === 'smierc' && w) { wrogowie.delete(e.id); w.pasek.visible = false; padajacy.push({ p: w, t: 0, kat: e.kat }); zapal = 1; dzwiek.graj('smierc'); if (e.boss) { zatrzymanie = 0.35; wstrzas = 0.3; } }
+  if (e.typ === 'smierc' && w) { wrogowie.delete(e.id); w.pasek.visible = false; if (e.upuscil) trzymaj(w, null); w.grupa.updateMatrixWorld(true); const m = e.boss ? 0.5 : 1; rozluznij(w, e.vx * 0.55 * m + sin(e.kat) * 1.7, e.vy + 1.1, e.vz * 0.55 * m + cos(e.kat) * 1.7); padajacy.push({ p: w, t: 0, kat: e.kat }); zapal = 1; if (!s.kolejka.length && !s.wrogowie.some((q) => q.hp > 0)) tempo = 0.22; dzwiek.graj('smierc'); if (e.boss) { zatrzymanie = 0.35; wstrzas = 0.3; } }
   if (e.typ === 'bol') { wstrzas = 0.2; rycerz.szarpniecie = 7; rycerz.krew.value = min(0.85, rycerz.krew.value + 0.08); tryskaj(s.gracz.x, 1.25, s.gracz.z, e.kat, 24, 2.2); bol = 1; dzwiek.graj('bol'); }
   if (e.typ === 'uderzenie') { czastki.kurz(e.x, e.z, 3, 0.8, 0.25); czastki.iskry(e.x, e.y, e.z, 6, 3); }
   if (e.typ === 'fala') { komunikat(e.boss ? `Fala ${e.nr}: ${e.boss}` : `Fala ${e.nr}`, e.boss ? 4000 : 2600); dzwiek.graj('rog'); niebo.ustaw(pogodaFali(e.nr)); zapal = max(zapal, 0.8); }
@@ -167,7 +176,8 @@ function reaguj(e) {
 // Podpowiedź pokazujemy raz na grę.
 const pokazane = new Set(); function podpowiedz(id, t) { if (pokazane.has(id)) return; pokazane.add(id); komunikat(t, 3600); }
 function plamaSpal(x, z) { const m = new THREE.Mesh(geoP, new THREE.MeshBasicMaterial({ color: '#0a0705', map: PLUSK, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); m.scale.setScalar(3.6); m.position.set(x, 0.011, z); m.rotation.y = x * 7; scena.add(m); spalenizna.push(m); if (spalenizna.length > 8) scena.remove(spalenizna.shift()); }
-const spalenizna = [];
+const spalenizna = [], geoDeska = new THREE.BoxGeometry(0.12, 0.025, 0.7), matObrecz = new THREE.MeshStandardMaterial({ color: '#4a4c50', metalness: 0.9, roughness: 0.5 });
+let czasCombo; function combo(t) { const k = $('#combo'); k.textContent = t; k.classList.remove('nowe'); void k.offsetWidth; k.classList.add('nowe'); clearTimeout(czasCombo); czasCombo = setTimeout(() => { k.textContent = ''; }, 1100); }
 function zapiszRekord() { if (s.punkty > rekord) { rekord = Math.round(s.punkty); try { localStorage.setItem(KLUCZ, rekord); } catch { /* bez zapisu */ } } }
 
 // ---------- synchronizacja modeli ze stanem gry ----------
@@ -175,22 +185,23 @@ const matPasek = [new THREE.SpriteMaterial({ color: '#1a0f0c', depthTest: false 
 function nowyWrog(w) { const p = postac(scena, w.rodzaj, w.wys), g = (p.pasek = new THREE.Group()); trzymaj(p, w.bron); for (const [i, m] of matPasek.entries()) { const q = new THREE.Sprite(m); q.scale.set(0.8, 0.07, 1); q.renderOrder = 5 + i; g.add(q); } g.position.y = 2.15; g.visible = false; p.grupa.add(g); wrogowie.set(w.id, p); return p; }
 function usunBrakujace(mapa, lista) { const id = new Set(lista.map((o) => o.id)); for (const [k, o] of mapa) if (!id.has(k)) { scena.remove(o.grupa ?? o); mapa.delete(k); } }
 const matKrag = new THREE.MeshBasicMaterial({ color: '#ffd36a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }), matCzerw = new THREE.MeshBasicMaterial({ color: '#ff5a5a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }), geoKrag = new THREE.RingGeometry(0.3, 0.38, 32);
+const ruchWroga = (w) => (w.grozny ? 'gora' : w.bron === 'wlocznia' ? 'sztych' : w.bron === 'maczuga' ? 'gora' : ['prawo', 'lewo', 'gora'][(w.id + w.ciosNr) % 3]);
 function synchronizuj(dt) {
   const g = s.gracz, b = bronGracza(g), a = g.akcja;
   slad(rycerz, true); trzymaj(rycerz, a?.rodzaj === 'rzut' && a.wykonana ? null : b);
-  rycerz.grupa.position.set(g.x, 0, g.z);
-  if (s.stan === 'koniec') { rycerz.grupa.rotation.x = max(-PI / 2, rycerz.grupa.rotation.x - dt * 3); rycerz.grupa.position.y = 0.17 * min(1, -rycerz.grupa.rotation.x); animuj(rycerz, { v: 0, rodzaj: 'trup' }, dt); }
+  if (s.stan === 'koniec') { if (!rycerz.rag) { rycerz.grupa.updateMatrixWorld(true); rozluznij(rycerz, -sin(g.kat) * 1.5, 0.6, -cos(g.kat) * 1.5); } animuj(rycerz, {}, dt); }
   else {
+    rycerz.grupa.position.set(g.x, g.y, g.z);
     rycerz.grupa.rotation.y = g.unik > 0 ? g.katUniku : g.kat;
     const wstecz = cos(g.ruchKat - g.kat) < -0.3;
-    animuj(rycerz, g.unik > 0 ? { v: 0, rodzaj: 'unik', t: 1 - g.unik / RYCERZ.unik.czas } : a ? { v: g.predkosc, wstecz, rodzaj: a.rodzaj, seria: a.seria, mocny: a.mocny, t: a.t < a.zamach ? a.t / a.zamach : 1 + (a.t - a.zamach) / (a.czas - a.zamach) } : g.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : g.blok > 0 ? { v: g.predkosc, wstecz, rodzaj: 'blok' } : g.naciag > 0 ? { v: g.predkosc, wstecz, rodzaj: 'luk', t: g.naciag, pochyl } : { v: g.predkosc, wstecz }, dt);
+    animuj(rycerz, g.unik > 0 ? { v: 0, rodzaj: 'unik', t: 1 - g.unik / RYCERZ.unik.czas } : a ? { v: g.predkosc, wstecz, rodzaj: a.rodzaj, anim: a.anim, nr: a.nr, wind: a.mocny || a.ruch === 'mlyn' ? 0.66 : 0.5, obrotow: a.ruch === 'wir' ? 3 : 1, t: a.t < a.zamach ? a.t / a.zamach : 1 + min(1, (a.t - a.zamach) / ((a.koniec ?? a.czas) - a.zamach)) } : g.y > 0 ? { v: 0, rodzaj: 'skok' } : g.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : g.blok > 0 ? { v: g.predkosc, wstecz, rodzaj: 'blok' } : g.naciag > 0 ? { v: g.predkosc, wstecz, rodzaj: 'luk', t: g.naciag, pochyl } : { v: g.predkosc, wstecz }, dt);
   }
   for (const w of s.wrogowie) {
-    const p = wrogowie.get(w.id) ?? nowyWrog(w); p.grupa.position.set(w.x, 0, w.z); p.grupa.rotation.y = w.kat;
+    const p = wrogowie.get(w.id) ?? nowyWrog(w); p.grupa.position.set(w.x, w.y, w.z); const lezy = w.y > 0.05 || w.lezy > 0.35; p.przewrot = (p.przewrot ?? 0) + ((lezy ? 1 : 0) - (p.przewrot ?? 0)) * min(1, dt * (lezy ? 7 : 5)); p.grupa.rotation.set(0, w.kat, 0); if (p.przewrot > 0.01) { p.grupa.rotateX(-p.przewrot * PI * 0.48); p.grupa.position.y += p.przewrot * 0.17 + (w.y > 0.05 ? p.przewrot * 0.5 : 0); }
     slad(p); if (w.grozny !== p.grozny) { p.grozny = w.grozny; p.bron?.traverse((q) => { if (q.isMesh) { q.material.emissive.set(w.grozny ? '#ff1a08' : '#000'); q.material.emissiveIntensity = 3.2; } }); }
-    trzymaj(p, w.bron); if (w.atak > 0) p.poCiosie = 0.3; else p.poCiosie = max(0, (p.poCiosie ?? 0) - dt);
+    trzymaj(p, w.bron); if (w.atak > 0) { p.poCiosie = 0.55; p.anim = ruchWroga(w); } else p.poCiosie = max(0, (p.poCiosie ?? 0) - dt);
     const luk = w.bron === 'luk';
-    animuj(p, w.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : w.szarza > (w.boss ? SZARZA.czas : 0.32) ? { v: 0, rodzaj: 'cios', t: 0.5 } : w.atak > 0 ? { v: 0, rodzaj: luk ? 'luk' : 'cios', mocny: w.grozny, seria: w.id + w.ciosNr, t: luk ? 1 - w.atak / w.zamach : max(0, 1 - w.atak / w.zamach) * 0.95 } : p.poCiosie > 0 && !luk ? { v: 0, rodzaj: 'cios', seria: w.id + w.ciosNr, t: 1 + (1 - p.poCiosie / 0.3) } : w.tarcza && w.predkosc < 2.5 ? { v: w.predkosc, rodzaj: 'blok' } : { v: w.predkosc }, dt);
+    animuj(p, lezy ? { v: 0, rodzaj: 'lezy' } : w.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : w.szarza > (w.boss ? SZARZA.czas : 0.32) ? { v: 0, rodzaj: 'cios', anim: 'gora', nr: 's' + w.id, t: 0.7 } : w.atak > 0 ? { v: 0, rodzaj: luk ? 'luk' : 'cios', anim: ruchWroga(w), nr: w.id + '/' + w.ciosNr, t: luk ? 1 - w.atak / w.zamach : max(0, 1 - w.atak / w.zamach) * 0.95 } : p.poCiosie > 0 && !luk ? { v: 0, rodzaj: 'cios', anim: p.anim, nr: p.nrRuchu, t: 1 + (1 - p.poCiosie / 0.55) } : w.tarcza && w.predkosc < 2.5 ? { v: w.predkosc, rodzaj: 'blok' } : { v: w.predkosc }, dt);
     p.pasek.visible = !w.boss && w.hp < w.maxHp; const h = max(0.001, w.hp / w.maxHp); p.pasek.children[1].scale.x = 0.78 * h; p.pasek.children[1].center.x = 0.5 / h;
   }
   for (const p of s.pociski) { let m = pociski.get(p.id); if (!m) { m = modelBroni(p.typ); m.userData.obrot = 0; scena.add(m); pociski.set(p.id, m); } m.position.set(p.x, p.y, p.z); m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz); if (p.typ !== 'strzala') { m.userData.obrot += dt * 15; m.rotateX(m.userData.obrot); } }
@@ -200,15 +211,15 @@ function synchronizuj(dt) {
   const bliska = najblizszaBron(s);
   for (const l of s.lezace) {
     let m = lezace.get(l.id);
-    if (!m) { m = new THREE.Group(); const k = modelBroni(l.typ), bron = BRONIE[l.typ]; if (l.typ === 'miecz') { k.rotation.x = PI / 2 - 0.2; k.position.y = 0.85; } else if (l.typ === 'wlocznia') { k.rotation.x = PI / 2 - 0.15; k.position.y = 1.6; } else if (l.typ === 'topor') { k.rotation.x = PI / 2 - 0.3; k.position.y = 0.95; } else if (l.typ === 'maczuga') { k.rotation.x = PI / 2 - 0.35; k.position.y = 0.62; } else if (l.typ === 'luk') { k.rotation.set(0.3, 0, 0); k.position.y = 0.7; } else if (l.typ === 'strzaly') { k.rotation.x = PI / 2 - 0.15; k.position.y = 0.66; } k.traverse((o) => { o.castShadow = true; }); const r = new THREE.Mesh(geoKrag, bron ? matKrag : matCzerw); r.rotation.x = -PI / 2; r.position.y = 0.03; m.add(k, r); m.position.set(l.x, 0, l.z); m.rotation.y = l.id * 1.7; scena.add(m); lezace.set(l.id, m); }
+    if (!m) { m = new THREE.Group(); const k = modelBroni(l.typ), bron = BRONIE[l.typ]; if (l.typ === 'miecz') { k.rotation.x = PI / 2 - 0.2; k.position.y = 0.85; } else if (l.typ === 'wlocznia') { k.rotation.x = PI / 2 - 0.15; k.position.y = 1.6; } else if (l.typ === 'topor') { k.rotation.x = PI / 2 - 0.3; k.position.y = 0.95; } else if (l.typ === 'maczuga') { k.rotation.x = PI / 2 - 0.35; k.position.y = 0.62; } else if (l.typ === 'luk') { k.rotation.set(0.3, 0, 0); k.position.y = 0.7; } else if (l.typ === 'strzaly') { k.rotation.x = PI / 2 - 0.15; k.position.y = 0.66; } k.traverse((o) => { o.castShadow = true; }); const r = new THREE.Mesh(geoKrag, bron ? matKrag : matCzerw); r.rotation.x = -PI / 2; r.position.y = 0.03; m.add(k, r); m.position.set(l.x, 0, l.z); m.rotation.y = l.id * 1.7; if (bron && !l.pion) { k.rotation.set(0.6, 0, 0); k.position.y = l.y; m.userData.spada = { vy: 1.5, w: 7 + (l.id % 5) }; } scena.add(m); lezace.set(l.id, m); }
+    const sp = m.userData.spada; if (sp) { const k = m.children[0]; sp.vy -= 14 * dt; k.position.y += sp.vy * dt; k.rotation.x += sp.w * dt; if (k.position.y < 0.05) { k.position.y = 0.05; if (sp.vy < -1.2) { sp.vy *= -0.33; sp.w *= 0.5; dzwiek.graj('stal'); czastki.kurz(l.x, l.z, 3, 0.7, 0.25); } else { const r = Math.round(k.rotation.x / PI) * PI; k.rotation.x += (r - k.rotation.x) * min(1, dt * 14); sp.vy = 0; sp.w = 0; if (l.typ === 'luk') k.rotation.z += (PI / 2 - k.rotation.z) * min(1, dt * 14); if (Math.abs(r - k.rotation.x) < 0.01) m.userData.spada = null; } } }
     m.children[1].scale.setScalar((l === bliska ? 1.7 : 1.15) + sin(s.czas * 5) * 0.12);
   }
   usunBrakujace(lezace, s.lezace);
   for (const q of padajacy) {
-    q.t += dt; const r = q.p.grupa; r.rotation.set(0, q.kat + PI, 0); r.rotateX((-(min(1, q.t * 1.9) ** 2) * PI) / 2); r.position.y = min(1, q.t * 2) * 0.15 - max(0, q.t - 12) * 0.3;
-    if (q.t < 0.45) { r.position.x += sin(q.kat) * dt * 2.4; r.position.z += cos(q.kat) * dt * 2.4; }
-    if (!q.plama && q.t > 0.7) { q.plama = true; plama(r.position.x + sin(q.kat) * 1.2, r.position.z + cos(q.kat) * 1.2, 0.75, 5); wstrzas = max(wstrzas, 0.03); czastki.kurz(r.position.x, r.position.z, 12, 1.4, 0.6); }
-    if (q.t < 4) animuj(q.p, { v: 0, rodzaj: 'trup' }, dt);
+    q.t += dt; animuj(q.p, {}, dt); const m = q.p.rag.pt.mied.p;
+    if (!q.plama && q.p.rag.uderzyl) { q.plama = true; plama(m.x, m.z, 0.75, 5); wstrzas = max(wstrzas, 0.03); czastki.kurz(m.x, m.z, 12, 1.4, 0.6); dzwiek.graj('cialo', 0.6); }
+    if (q.t > 12) q.p.cialo.position.y -= (q.t - 12) * 0.4;
   }
   while (padajacy.length > 7 || padajacy[0]?.t > 13.5) padajacy.shift().p.usun();
   znacznik.visible = !!wrogCel && s.stan !== 'koniec'; if (wrogCel) { znacznik.position.set(wrogCel.x, 0.03, wrogCel.z); znacznik.scale.setScalar(wrogCel.r * 2.6); }
@@ -218,7 +229,7 @@ const znacznik = new THREE.Mesh(geoKrag, new THREE.MeshBasicMaterial({ color: '#
 const promien = new THREE.Vector3();
 function ustawKamere(dt) {
   const g = s.gracz, k = promien.set(sin(yaw) * cos(pochyl), sin(pochyl), cos(yaw) * cos(pochyl)), napiety = g.naciag > 0 ? 1 : 0, d = 3.3 - napiety * 1.1;
-  let x = g.x - k.x * d - cos(yaw) * 0.75, z = g.z - k.z * d + sin(yaw) * 0.75, y = max(0.35, 1.95 - k.y * d);
+  let x = g.x - k.x * d - cos(yaw) * 0.75, z = g.z - k.z * d + sin(yaw) * 0.75, y = max(0.35, 1.95 - k.y * d) + g.y * 0.55;
   const r = Math.hypot(x, z), m = ARENA - 0.1; if (r > m) { x *= m / r; z *= m / r; y += (r - m) * 0.35; }
   // Filar między rycerzem a kamerą: kamera podjeżdża przed niego.
   const ux = x - g.x, uz = z - g.z, dl = ux * ux + uz * uz; let t = 1;
@@ -256,13 +267,13 @@ function klatka(teraz) {
   const dt = min(0.1, (teraz - ostatni) / 1000); ostatni = teraz; czas += dt;
   if (gra && tryb === 'auto') { if (!odKiedy || teraz - odKiedy > 4000) { odKiedy = teraz; klatek = 0; } klatek++; if (teraz - odKiedy > 1800) { const sr = (teraz - odKiedy) / klatek; odKiedy = teraz; klatek = 0; if (sr > 21 && jakosc > 0.95) { jakosc = max(0.95, jakosc * (sr > 30 ? 0.78 : 0.88)); if (jakosc < 1.2) obraz.probki(2); rozmiar(); } else if (sr < 17.2 && jakosc < 1.4 && powroty < 3) { powroty++; jakosc *= 1.12; rozmiar(); } } } else odKiedy = 0;
   if (gra && !wybor) {
-    if (zatrzymanie > 0) zatrzymanie -= dt; else zapas += dt;
-    while (zapas >= KROK) { zapas -= KROK; krok(s, KROK, wejscie(KROK)); poKroku(); for (const e of s.zdarzenia) reaguj(e); const a = s.gracz.akcja; if (a?.rodzaj === 'cios' && a.wykonana && !a.smuga) { a.smuga = true; smuga(a.bron, a.seria % 2 ? 1 : -1, a.mocny); } if (s.dary && s.licznik < 5.4) { pokazDary(); break; } }
+    if (zatrzymanie > 0) zatrzymanie -= dt; else zapas += dt * tempo; tempo = min(1, tempo + dt * 0.55);
+    while (zapas >= KROK) { zapas -= KROK; krok(s, KROK, wejscie(KROK)); poKroku(); for (const e of s.zdarzenia) reaguj(e); if (s.dary && s.licznik < 5.4) { pokazDary(); break; } }
   }
-  const d = gra && !wybor ? dt : 0; synchronizuj(d);
+  const d = gra && !wybor ? dt * tempo : 0; synchronizuj(d);
   if (!gra && s.czas === 0) { kamera.position.set(sin(czas * 0.12) * 7, 2.4, cos(czas * 0.12) * 7); kamera.lookAt(0, 1.1, 0); animuj(rycerz, { v: 0 }, dt); } else ustawKamere(max(d, 0.001));
   if (d > 0) krokKrwi(d);
-  for (const q of smugi) { q.t -= d; q.m.material.uniforms.t.value = max(0, q.t / 0.16); if (q.t <= 0) { scena.remove(q.g); q.m.geometry.dispose(); q.m.material.dispose(); } } while (smugi[0]?.t <= 0) smugi.shift();
+  if (d > 0) { const a = s.gracz.akcja, o = OSTRZE[rycerz.typ], t = a ? a.t / a.zamach : 0; smugaO.kolor.value.setRGB(...(s.gracz.szalCzas > 0 ? [4, 0.7, 0.2] : a?.mocny ? [1.9, 1.3, 0.6] : [0.8, 0.78, 0.74])); smugaO.krok(rycerz.bron, o?.[0], o?.[1], o && a?.rodzaj === 'cios' && t > (a.mocny || a.ruch === 'mlyn' ? 0.78 : 0.66) && a.t < a.zamach + (a.czas - a.zamach) * 0.75, d); }
   zapal = max(0, zapal - dt * 0.3); arena.krok(czas, zapal, niebo.stan.ognie); niebo.krok(dt); MOKRO.value = niebo.stan.mokro;
   blyskW.intensity *= Math.exp(-dt * 7); if (niebo.stan.deszcz > 0.9 && Math.random() < dt * 0.13) { niebo.u.blysk.value = 1; dzwiek.graj('grom'); }
   niebo.pol.intensity = niebo.stan.polMoc + niebo.u.blysk.value * 4; const j = 0.35 + niebo.stan.moc * 0.16; czastki.swiatlo.value.copy(niebo.stan.kolor).multiplyScalar(j).add(niebo.stan.pole.clone().multiplyScalar(niebo.stan.polMoc * 0.35)); czastki.krok(d || (gra ? 0 : dt), czas, niebo.stan.deszcz, arena.zrodla);

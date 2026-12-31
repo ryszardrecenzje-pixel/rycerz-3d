@@ -4,8 +4,26 @@ export const FILARY = Array.from({ length: 6 }, (_, i) => ({ x: Math.sin((i * Ma
 export const BRAMY = [0, 1, 2, 3].map((i) => ({ x: Math.sin((i * Math.PI) / 2) * (ARENA - 1), z: Math.cos((i * Math.PI) / 2) * (ARENA - 1) }));
 
 export const RYCERZ = { hp: 100, szybkosc: 5.4, r: 0.45, strzaly: 0, miejsca: 3, unik: { czas: 0.36, predkosc: 12, przerwa: 0.65, koszt: 20 }, kondycja: 100, regeneracja: 36, oddech: 0.8 };
+export const FIZYKA = { graw: 17, skok: 6.1, koszt: 9, pikowanie: 2.6, upadek: 5, ranyUpadku: 5, lezenie: 0.95 }; // skok w m/s; upadek szybszy niż 5 m/s boli wroga
+// Ruchy walki. Liczby mnożą wartości broni, wykrok jest w metrach, wyrzut to prędkość w górę.
+export const RUCHY = {
+  prawo:   { anim: 'prawo', wykrok: 0.5 },
+  lewo:    { anim: 'lewo', wykrok: 0.5 },
+  gora:    { anim: 'gora', rany: 1.25, wykrok: 0.65, czas: 1.1 },
+  mlyn:    { anim: 'mlyn', rany: 1.5, luk: 3.2, zamach: 1.5, czas: 1.45, wykrok: 0.3, nazwa: 'Cios z obrotu', koniec: true },
+  sztych:  { anim: 'sztych', wykrok: 0.7 },
+  mocny:   { anim: 'gora', mocny: true, rany: 2.1, zamach: 1.9, czas: 1.45, odrzut: 1.8, koszt: 1.9, wykrok: 0.8 },
+  przeszycie: { anim: 'sztych', mocny: true, rany: 2, zasieg: 0.9, zamach: 1.6, czas: 1.35, odrzut: 2, koszt: 1.5, wykrok: 2.1, nazwa: 'Przeszycie', koniec: true },
+  podrzut: { anim: 'podrzut', mocny: true, rany: 1.4, zamach: 1.5, czas: 1.15, odrzut: 0.1, koszt: 1.4, wykrok: 0.6, wyrzut: 7.4, nazwa: 'Podrzut' },
+  wir:     { anim: 'mlyn', mocny: true, rany: 1.15, luk: 3.2, zamach: 1.6, czas: 2.3, odrzut: 0.6, koszt: 2, wykrok: 1, razy: 3, nazwa: 'Wir śmierci', koniec: true },
+  zryw:    { anim: 'sztych', rany: 1.6, zasieg: 0.5, wykrok: 2, nazwa: 'Cios z uniku' },
+  grom:    { anim: 'zeskok', mocny: true, rany: 2, luk: 3.2, zasieg: 0.5, czas: 1.5, odrzut: 2, koszt: 1.5, wyrzut: 4.6, nazwa: 'Grom z nieba', koniec: true },
+  kopObrot: { anim: 'kop', rany: 3.2, odrzut: 1.5, wyrzut: 4.2, nazwa: 'Kop z obrotu', koniec: true },
+};
+// J: cios, U: mocny cios, O: kopniak
+export const COMBO = { JU: 'przeszycie', JJU: 'podrzut', JJJU: 'wir', JJO: 'kopObrot', UU: 'mlyn' };
+export const CIAG = 0.5; // tyle sekund po ciosie można dołożyć następny
 export const BLOK = { parowanie: 0.22, kat: 1.25, koszt: 1.15, odslona: 1.4, premia: 1.6, przelamanie: 0.7 }; // parowanie: tyle sekund od podniesienia tarczy odbija cios
-export const MOCNY = { rany: 2.1, zamach: 1.9, czas: 1.45, odrzut: 1.8, koszt: 1.9 };
 export const KOPNIAK = { rany: 8, zasieg: 1.7, luk: 0.9, zamach: 0.16, czas: 0.44, odrzut: 13, ogluszenie: 0.7, koszt: 14, oMur: 24 };
 export const SZAL = { czas: 7, rany: 1.6, tempo: 1.35, leczy: 3, zaRany: 0.16, zaZabicie: 7 };
 export const SERIA = { czas: 4, premia: 0.05, max: 20 };
@@ -15,10 +33,10 @@ export const CEL_FALI = 15; // po tylu falach zdobywasz koronę, potem grasz o r
 // luk: połowa kąta ciosu; zamach: czas do trafienia; czas: cały cios
 export const BRONIE = {
   piesc:   { nazwa: 'Pięści',  rany: 9,  zasieg: 1.5, luk: 0.8, zamach: 0.12, czas: 0.38, koszt: 5, odrzut: 3,  ogluszenie: 0.2 },
-  miecz:   { nazwa: 'Miecz',   rany: 27, zasieg: 2.4, luk: 1.2, zamach: 0.15, czas: 0.46, koszt: 10, odrzut: 3,  ogluszenie: 0.25, rzut: 60, tnie: true },
-  wlocznia: { nazwa: 'Włócznia', rany: 31, zasieg: 3.4, luk: 0.42, zamach: 0.2, czas: 0.56, koszt: 11, odrzut: 5, ogluszenie: 0.3, rzut: 105 },
-  topor:   { nazwa: 'Topór',   rany: 50, zasieg: 2.7, luk: 1.5, zamach: 0.34, czas: 0.88, koszt: 18, odrzut: 6, ogluszenie: 0.5, rzut: 90, tnie: true },
-  maczuga: { nazwa: 'Maczuga', rany: 58, zasieg: 2.3, luk: 0.95, zamach: 0.36, czas: 0.9, koszt: 18, odrzut: 10, ogluszenie: 0.9, rzut: 85 },
+  miecz:   { nazwa: 'Miecz',   rany: 24, zasieg: 2.4, luk: 1.2, zamach: 0.15, czas: 0.46, koszt: 10, odrzut: 3,  ogluszenie: 0.25, rzut: 60, tnie: true },
+  wlocznia: { nazwa: 'Włócznia', rany: 29, zasieg: 3.4, luk: 0.42, zamach: 0.2, czas: 0.56, koszt: 11, odrzut: 5, ogluszenie: 0.3, rzut: 105 },
+  topor:   { nazwa: 'Topór',   rany: 45, zasieg: 2.7, luk: 1.5, zamach: 0.34, czas: 0.88, koszt: 18, odrzut: 6, ogluszenie: 0.5, rzut: 90, tnie: true },
+  maczuga: { nazwa: 'Maczuga', rany: 52, zasieg: 2.3, luk: 0.95, zamach: 0.36, czas: 0.9, koszt: 18, odrzut: 10, ogluszenie: 0.9, rzut: 85 },
   luk:     { nazwa: 'Łuk',     rany: 62, naciag: 0.8, predkosc: 44, rzut: 18 },
 };
 export const RZUT = { zamach: 0.16, czas: 0.45, predkosc: 23, grawitacja: 13 };

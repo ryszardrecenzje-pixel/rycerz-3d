@@ -73,7 +73,7 @@ function scalNieruchome(scena) {
   scena.traverse((m) => { if (!m.isMesh || m.isInstancedMesh || m.material.isShaderMaterial || m.material.userData.falujaca) return; const k = m.material.uuid + m.castShadow; if (!wg.has(k)) wg.set(k, []); wg.get(k).push(m); });
   for (const l of wg.values()) { if (l.length < 2) continue; const m = new THREE.Mesh(scalGeo(l.map((q) => ({ g: q.geometry, m: q.matrixWorld }))), l[0].material); m.castShadow = l[0].castShadow; m.receiveShadow = true; for (const q of l) q.removeFromParent(); scena.add(m); }
 }
-function swiatlo(scena, ruchome, x, y, z, moc, zasieg) { const l = new THREE.PointLight('#ff8b3d', moc, zasieg, 1.7); l.position.set(x, y, z); scena.add(l); ruchome.swiatla.push([l, los() * 9, moc]); }
+function swiatlo(scena, ruchome, x, y, z, moc, zasieg) { const l = new THREE.PointLight('#ff9d58', moc, zasieg, 1.7); l.position.set(x, y, z); scena.add(l); ruchome.swiatla.push([l, los() * 9, moc]); }
 function falowanie(m, sila = 0.16) { m.userData.falujaca = true;
   m.onBeforeCompile = (s) => { s.uniforms.czas = CZAS; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float czas;').replace('#include <begin_vertex>', `#include <begin_vertex>
     vec4 ko = modelMatrix * vec4(1.,2.,3.,1.);

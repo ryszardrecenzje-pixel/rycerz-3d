@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { modelBroni } from './bronie.js';
 import { MOKRO } from './grafika.js';
+import { poza, stawiajStopy, krokRagdolla } from './ruch.js';
 const { PI, sin, cos, min, max, abs, floor, exp, sqrt } = Math;
 const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(777);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -270,39 +271,44 @@ const lerp = (a, b, t) => a + (b - a) * t, gladko = (t) => { t = max(0, min(1, t
 // a: { v, wstecz, rodzaj: null|'cios'|'rzut'|'luk'|'unik'|'ogluszony'|'trup', t: 0..1 przed trafieniem, 1..2 po, seria }
 export function animuj(p, a, dt) {
   if (dt <= 0) return;
-  p.czas += dt; p.chod = lerp(p.chod, min(1, a.v / 4), min(1, dt * 10)); p.faza += dt * (a.v > 0.2 ? 2.2 + a.v * 1.75 : 0);
+  p.czas += dt; if (p.rag) { p.chod = 0; krokRagdolla(p, dt); if (p.rag.t < 7) pancerz(p, dt, p.tulow.rotation.y); return; }
+  p.chod = lerp(p.chod, min(1, a.v / 4), min(1, dt * 10));
   const s = sin(p.faza), k = p.chod, odd = sin(p.czas * 1.9), wst = a.wstecz ? -1 : 1, bez = !p.typ;
-  const c = { tx: 0.07 * k * wst + 0.03, ty: s * 0.13 * k, tz: cos(p.faza) * 0.025 * k, rPx: -0.32 + s * 0.42 * k + odd * 0.02, rPz: -0.16, rPy: 0, lP: -0.95 + abs(s) * -0.15 * k, rLx: p.typ === 'luk' ? -0.5 : -0.42 - s * 0.3 * k + odd * 0.015, rLz: 0.17, rLy: 0.1, lL: p.typ === 'luk' ? -0.5 : -1.2, dP: 0.25, gx: -0.02 };
+  const c = { tx: 0.07 * k * wst + 0.03, ty: s * 0.13 * k, tz: cos(p.faza) * 0.025 * k, rPx: -0.32 + s * 0.42 * k + odd * 0.02, rPz: -0.16, rPy: 0, rLy: 0.1, lP: -0.95 + abs(s) * -0.15 * k, rLx: p.typ === 'luk' ? -0.5 : -0.42 - s * 0.3 * k + odd * 0.015, rLz: 0.17, lL: p.typ === 'luk' ? -0.5 : -1.2, dP: 0.25, gx: -0.02 };
   if (p.tarcza && p.typ !== 'luk') { c.rLy = -0.85; c.rLx = -0.3 - s * 0.12 * k + odd * 0.015; c.lL = -1.3; }
   if (bez || p.typ === 'piesc') { c.rPx = -0.55 + s * 0.4 * k; c.lP = -1.6; }
   if (p.uciete.has('lokiecP')) { c.rPx = -0.2 + sin(p.czas * 14) * 0.12; c.rLx = -1; c.rLy = -0.7; c.lL = -1.3; c.tx = 0.3; } if (p.uciete.has('lokiecL')) { c.rLx = -0.3 + sin(p.czas * 14) * 0.12; c.tx = 0.2; }
   const poziom = p.typ === 'wlocznia'; if (poziom) { c.rPx = -0.15 + s * 0.2 * k; c.lP = -1.35; }
   let przed = 0, po = 0; if (a.rodzaj) { przed = gladko(a.t); po = a.t > 1 ? gladko((a.t - 1) * 1.15) : 0; }
-  if (a.rodzaj === 'cios') {
-    const cios = gladko((a.t - 0.55) / 0.6);
-    if (poziom) { c.rPx = lerp(lerp(c.rPx, 0.55, przed), -1.35, cios); c.lP = lerp(-1.95, -0.12, cios); c.ty = lerp(-0.6 * przed, 0.55, cios); c.tx = lerp(0, 0.32, cios); }
-    else if (p.typ === 'maczuga' || (p.typ === 'topor' && (a.mocny || a.seria % 2)) || (p.typ === 'miecz' && a.mocny)) { c.rPx = lerp(lerp(c.rPx, -3, przed), -0.7, cios); c.lP = lerp(-1.1, -0.15, cios); c.tx = lerp(-0.22 * przed, 0.55, cios); c.ty = lerp(0.35, -0.3, cios); c.dP = lerp(0.2, 1.1, cios); }
-    else if (p.typ === 'miecz' || p.typ === 'topor') { const z = a.seria % 2 ? 1 : -1; c.ty = z * lerp(-1.05 * przed, 1, cios); c.rPx = lerp(-1.65, -1.35, cios); c.rPy = z * lerp(-0.75, 0.7, cios); c.lP = lerp(-1, -0.12, cios); c.dP = 1.35; c.tx = 0.24 * cios; c.tz = z * -0.1 * cios; }
-    else { c.ty = lerp(-0.55 * przed, 0.65, cios); c.rPx = lerp(-0.7, -1.55, cios); c.lP = lerp(-2.1, -0.1, cios); c.tx = 0.2 * cios; if (p.uciete.has('lokiecP')) { c.ty *= -1; c.rLx = lerp(-0.7, -1.5, cios); c.lL = lerp(-2, -0.1, cios); } }
-    for (const q of ['tx', 'ty', 'tz', 'rPy']) c[q] *= 1 - po; c.rPx = lerp(c.rPx, -0.32, po); c.lP = lerp(c.lP, -0.95, po); c.dP = lerp(c.dP, 0.25, po);
-  }
+  let anim = null; if (a.rodzaj === 'cios') anim = poza(p, a, c); else p.nrRuchu = null;
   if (a.rodzaj === 'blok') { c.rLx = -0.95; c.rLy = -0.72; c.rLz = 0.05; c.lL = -1.15; c.tx = 0.16; c.ty = -0.12; c.rPx = 0.1; c.lP = -1.5; c.gx = 0.02; if (!p.tarcza) { c.rPx = -1.25; c.rPy = 0.5; c.lP = -1.1; c.dP = 0.4; } }
   if (a.rodzaj === 'kop') { const q = gladko(a.t) * (1 - po); c.tx = -0.3 * q; c.rPz = -0.5; c.rLz = 0.4; }
   if (a.rodzaj === 'rzut') { const r = gladko((a.t - 0.4) / 0.6); c.rPx = lerp(lerp(lerp(c.rPx, -3.1, przed), -1.1, r), -0.35, po); c.lP = lerp(-1.6, -0.2, r); c.ty = lerp(-0.7, 0.65, r) * (1 - po); c.tx = 0.35 * r * (1 - po); }
   if (a.rodzaj === 'luk') { const q = a.pochyl ?? 0; c.rLx = -PI / 2 - q; c.lL = -0.03; c.rLy = -0.15; c.ty = -0.35; c.rPx = -1.5 - q; c.rPy = 0.65 - a.t * 0.45; c.lP = -0.7 - a.t * 1.6; }
   if (a.rodzaj === 'ogluszony') { c.tx = -0.38; c.tz = 0.15; c.rPx = 0.4; c.rLx = 0.3; c.rPz = -0.7; c.rLz = 0.7; c.gx = -0.35; }
+  if (a.rodzaj === 'lezy') { c.tx = -0.1; c.rPx = -0.4; c.rPz = -1.2; c.rLx = -0.2; c.rLz = 1.1; c.lP = -0.6; c.lL = -0.5; c.gx = 0.25; }
   if (a.rodzaj === 'trup') { c.tx = -0.12; c.tz = 0.12; c.rPx = -0.25; c.rPz = -1.15; c.rLx = 0.1; c.rLz = 0.95; c.lP = -0.5; c.lL = -0.35; c.gx = -0.3; c.dP = 0; }
-  if (poziom && a.rodzaj !== 'rzut' && a.rodzaj !== 'trup') c.dP = -(c.rPx + c.lP) - c.tx - 0.12;
-  const w = min(1, dt * (a.rodzaj ? 26 : 13)), u = (o, os, v) => { o.rotation[os] = lerp(o.rotation[os], v, w); }, tyPrzed = p.tulow.rotation.y;
+  if (a.rodzaj === 'skok') { c.tx = 0.18; c.rPz = -0.55; c.rLz = 0.5; c.rPx = -0.7; }
+  if (poziom && a.rodzaj !== 'rzut' && anim !== 'prawo' && anim !== 'mlyn' && anim !== 'gora' && anim !== 'zeskok' && anim !== 'podrzut') c.dP = -(c.rPx + c.lP) - c.tx - 0.12;
+  p.teraz = { ...c };
+  // Trafienie wygina tułów zgodnie z kierunkiem ciosu, sprężyna go prostuje.
+  const re = (p.reakcja ??= { x: 0, z: 0, vx: 0, vz: 0 }); if (p.pchniecie) { const r = p.pchniecie.kat - p.grupa.rotation.y; re.vx += cos(r) * p.pchniecie.moc; re.vz -= sin(r) * p.pchniecie.moc; p.pchniecie = null; }
+  for (const o of ['x', 'z']) { re['v' + o] += (-160 * re[o] - 15 * re['v' + o]) * dt; re[o] = max(-0.7, min(0.7, re[o] + re['v' + o] * dt)); }
+  c.tx += re.x; c.tz += re.z; c.gx -= re.x * 0.7;
+  const w = min(1, dt * (anim ? 60 : a.rodzaj ? 24 : 12)), u = (o, os, v) => { o.rotation[os] = lerp(o.rotation[os], v, w); }, tyPrzed = p.tulow.rotation.y;
   u(p.tulow, 'x', c.tx + odd * 0.012); u(p.tulow, 'y', c.ty); u(p.tulow, 'z', c.tz); u(p.ramieP, 'x', c.rPx); u(p.ramieP, 'z', c.rPz); u(p.ramieP, 'y', c.rPy); u(p.lokiecP, 'x', c.lP); u(p.ramieL, 'x', c.rLx); u(p.ramieL, 'z', c.rLz); u(p.ramieL, 'y', c.rLy); u(p.lokiecL, 'x', c.lL); u(p.dlonP, 'x', c.dP); u(p.glowa, 'y', -c.ty * 0.75); u(p.glowa, 'x', c.gx - c.tx * 0.5);
-  const st = a.rodzaj === 'cios' ? 0.22 * (1 - k) : 0, trup = a.rodzaj === 'trup';
-  p.nogaP.rotation.set(trup ? -0.35 : -s * 0.72 * k * wst + st + 0.03, 0, trup ? -0.25 : -0.05); p.nogaL.rotation.set(trup ? 0.05 : s * 0.72 * k * wst - st - 0.06, 0, trup ? 0.2 : 0.05);
-  p.kolanoP.rotation.x = trup ? 0.7 : max(0, cos(p.faza) * wst) * 1.15 * k + 0.08; p.kolanoL.rotation.x = trup ? 0.2 : max(0, -cos(p.faza) * wst) * 1.15 * k + 0.12; for (const n of ['P', 'L']) p['stopa' + n].rotation.x = trup ? 0.6 : -(p['noga' + n].rotation.x + p['kolano' + n].rotation.x) * 0.7;
+  // Obrót całym ciałem w ciosie wirowym i miękkie kolana w walce.
+  const mlyn = anim === 'mlyn', obr = mlyn ? gladko((a.t - 0.5) / (a.obrotow > 1 ? 1.25 : 0.95)) * PI * 2 * (a.obrotow ?? 1) : 0, cel = 0.915 - 0.045 * k - (a.rodzaj === 'blok' ? 0.05 : 0) - (anim ? 0.035 + max(0, c.tx) * 0.1 : 0) - (p.obnizenie ?? 0) + odd * 0.003;
+  p.cialo.rotation.set(0, obr, 0); p.cialo.position.set(0, lerp(p.cialo.position.y, cel, min(1, dt * 16)), 0);
+  if (a.rodzaj === 'unik') { p.cialo.rotation.x = a.t * PI * 2; p.cialo.position.y = 0.58; p.nogaP.rotation.set(-1.7, 0, 0); p.nogaL.rotation.set(-1.7, 0, 0); p.kolanoP.rotation.x = p.kolanoL.rotation.x = 1.9; p.stopy = null; p.slady = []; }
+  else if (p.grupa.position.y > 0.05 || a.rodzaj === 'lezy') { const lz = a.rodzaj === 'lezy'; for (const [n, q] of [['P', 0], ['L', 1]]) { const N = p['noga' + n].rotation; N.x = lerp(N.x, lz ? -0.35 - q * 0.3 : -0.55 - q * 0.45, min(1, dt * 9)); N.z = lerp(N.z, q ? 0.12 : -0.12, min(1, dt * 9)); p['kolano' + n].rotation.x = lerp(p['kolano' + n].rotation.x, 0.9 + q * 0.25, min(1, dt * 9)); p['stopa' + n].rotation.x = 0.35; } p.stopy = null; p.slady = []; }
+  else stawiajStopy(p, a, dt);
   if (a.rodzaj === 'kop') { const q = gladko(a.t / 0.6) * (1 - po), v = gladko((a.t - 0.45) / 0.5); p.nogaP.rotation.x = -1.45 * q; p.kolanoP.rotation.x = lerp(1.5, 0.1, v) * q; p.stopaP.rotation.x = -0.3; }
-  p.cialo.position.y = 0.95 - (a.rodzaj === 'blok' ? 0.05 : 0) - abs(s) * 0.045 * k - (a.rodzaj === 'cios' ? 0.03 : 0) + odd * 0.003;
-  if (a.rodzaj === 'unik') { p.cialo.rotation.x = a.t * PI * 2; p.cialo.position.y = 0.58; p.nogaP.rotation.x = p.nogaL.rotation.x = -1.7; p.kolanoP.rotation.x = p.kolanoL.rotation.x = 1.9; } else p.cialo.rotation.x = 0;
   if (p.typ === 'luk' && p.bron) { const n = a.rodzaj === 'luk' ? a.t : 0, z = -0.13 - n * 0.42, g = p.bron.userData; g.cieciwa.geometry.attributes.position.setZ(1, z); g.cieciwa.geometry.attributes.position.needsUpdate = true; g.strzala.visible = n > 0; g.strzala.position.z = z + 0.12; }
-
+  pancerz(p, dt, tyPrzed);
+}
+function pancerz(p, dt, tyPrzed) {
+  const k = p.chod;
   // Sprężyny pancerza: płyty spóźniają się za ciałem, podskakują przy krokach i dzwonią po ciosach.
   const G = p.grupa, vx = (G.position.x - p.poz.x) / dt, vz = (G.position.z - p.poz.z) / dt; p.poz.copy(G.position); const ax = max(-60, min(60, (vx - p.vx) / dt)), az = max(-60, min(60, (vz - p.vz) / dt)); p.vx = vx; p.vz = vz;
   const kk = G.rotation.y, przod = ax * sin(kk) + az * cos(kk), bok = ax * cos(kk) - az * sin(kk), krokA = cos(p.faza * 2) * 26 * k, skret = max(-40, min(40, (p.tulow.rotation.y - tyPrzed) / dt)) * 3, uderzenie = p.szarpniecie ?? 0; p.szarpniecie = 0;
