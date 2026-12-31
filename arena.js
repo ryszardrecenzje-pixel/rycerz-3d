@@ -1,45 +1,110 @@
-// Arena, publiczność i zamek w tle.
+// Arena: mur z łukami, trybuny z tłumem, arkady, ognie, chorągwie, zamek i góry w tle.
 import * as THREE from 'three';
 import { ARENA, FILARY, BRAMY } from './dane.js';
-import { los, st, tekstura, piasek, kamien, dodaj, grupa, walec, kula, pudlo, DREWNO, ZELAZO, CZERN } from './bronie.js';
-const { PI, sin, cos, max, floor } = Math;
+import { los, st, tekstura, dodaj, grupa, walec, kula, pudlo, ZELAZO, CZERN } from './bronie.js';
+import { upiecz, material, SZUM_GLSL } from './grafika.js';
+import { scalGeo } from './postac.js';
+const { PI, sin, cos, floor, hypot } = Math, CZAS = { value: 0 }, ZAPAL = { value: 0 }, OGNIE = { value: 1 };
+const macierz = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
+function wiele(scena, geo, mat, macierze, cien = true) { const m = new THREE.InstancedMesh(geo, mat, macierze.length); macierze.forEach((q, i) => m.setMatrixAt(i, q)); m.castShadow = cien; m.receiveShadow = true; m.frustumCulled = false; scena.add(m); return m; }
+// Pudełko z UV w metrach, żeby cegły miały wszędzie tę samą wielkość.
+function blok(x, y, z, m = 0.5) { const g = pudlo(x, y, z), u = g.attributes.uv, n = g.attributes.normal; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * (Math.abs(n.getX(i)) > 0.5 ? z : x) * m, u.getY(i) * (Math.abs(n.getY(i)) > 0.5 ? z : y) * m); return g; }
+const obrec = (r, h, n = 128) => new THREE.CylinderGeometry(r, r, h, n, 1, true);
 
-// ---------- arena ----------
-export function zbudujArene(scena) {
-  const ruchome = { ognie: [], flagi: [] };
-  const z = dodaj(scena, new THREE.CircleGeometry(ARENA + 1, 72), st({ map: tekstura(1024, 1024, piasek, 5, 5), bumpMap: tekstura(512, 512, piasek, 9, 9, false), bumpScale: 1.2, roughness: 1 }), 0, 0, 0, -PI / 2); z.castShadow = false;
-  const trawa = dodaj(scena, new THREE.CircleGeometry(260, 48), st({ color: '#5a6b38', roughness: 1 }), 0, -0.06, 0, -PI / 2); trawa.castShadow = false;
-  const m1 = kamien(22, 1.5), m2 = kamien(1.5, 3); m1.side = THREE.DoubleSide;
-  dodaj(scena, walec(ARENA + 0.4, ARENA + 0.4, 3.4, 96, 1).clone(), m1, 0, 1.7).geometry = new THREE.CylinderGeometry(ARENA + 0.4, ARENA + 0.4, 3.4, 96, 1, true);
-  dodaj(scena, new THREE.TorusGeometry(ARENA + 0.55, 0.28, 6, 96), kamien(40, 1), 0, 3.45, 0, PI / 2);
-  // Trybuny i publiczność
-  const lawy = kamien(26, 1); lawy.side = THREE.DoubleSide; for (let i = 0; i < 5; i++) { const r = ARENA + 1.2 + i * 1.5, y = 3.3 + i * 0.95; const p = dodaj(scena, new THREE.RingGeometry(r - 0.6, r + 1, 72), lawy, 0, y, 0, -PI / 2); p.castShadow = false; dodaj(scena, new THREE.CylinderGeometry(r + 0.95, r + 0.95, 0.95, 72, 1, true), lawy, 0, y + 0.47).castShadow = false; }
-  const ILE = 620, tlum = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.24, 0.5, 3, 8), st({ roughness: 1 }), ILE), glowy = new THREE.InstancedMesh(kula(0.15, 8, 6), st({ color: '#c99772', roughness: 0.9 }), ILE), mac = new THREE.Matrix4(), kol = new THREE.Color(), miejsca = [];
-  for (let i = 0; i < ILE; i++) { const rz = i % 5, k = los() * PI * 2, r = ARENA + 1.25 + rz * 1.5; miejsca.push([sin(k) * r, 3.75 + rz * 0.95, cos(k) * r, los() * 6]); tlum.setColorAt(i, kol.set(['#7a2a22', '#2f4a7a', '#8a6a34', '#4c5a34', '#6a5a4a', '#8f8470', '#53304f'][floor(los() * 7)]).multiplyScalar(0.6 + los() * 0.5)); }
-  tlum.frustumCulled = glowy.frustumCulled = false; scena.add(tlum, glowy);
-  ruchome.tlum = (t, zapal) => { miejsca.forEach(([x, y, q, f], i) => { const h = max(0, sin(t * (3 + zapal * 6) + f)) * (0.04 + zapal * 0.4); mac.makeTranslation(x, y + h, q); tlum.setMatrixAt(i, mac); mac.makeTranslation(x, y + h + 0.6, q); glowy.setMatrixAt(i, mac); }); tlum.instanceMatrix.needsUpdate = glowy.instanceMatrix.needsUpdate = true; };
+export function zbudujArene(scena, rysownik) {
+  const T = Object.fromEntries([['piasek', 2.1], ['mur', 1.6], ['drewno', 1.1], ['dachowka', 1.5]].map(([n, q]) => [n, upiecz(rysownik, n, 2048, q)])), ruchome = { swiatla: [] };
+  const D = THREE.DoubleSide, piasek = material(T.piasek, 11, 11, { grunt: true }), mur = (x, y, o) => material(T.mur, x, y, o), murB = mur(1, 1), deski = material(T.drewno, 1, 1), dach = material(T.dachowka, 14, 2, { side: D });
+  const bezCienia = (m) => { m.castShadow = false; return m; };
+  bezCienia(dodaj(scena, new THREE.CircleGeometry(ARENA + 0.6, 96), piasek, 0, 0, 0, -PI / 2));
+  bezCienia(dodaj(scena, new THREE.RingGeometry(40, 900, 64, 1), st({ color: '#4d5a30', roughness: 1 }), 0, -0.4, 0, -PI / 2));
+  // Mur areny: cokół, łuki między pilastrami, gzyms
+  const N = 48, R = ARENA + 0.45, wBramie = (k) => BRAMY.some((b) => Math.abs(Math.atan2(sin(k - Math.atan2(b.x, b.z)), cos(k - Math.atan2(b.x, b.z)))) < 0.13);
+  dodaj(scena, obrec(R + 0.25, 3.5), mur(36, 1.75, { side: D }), 0, 1.75);
+  const luk = new THREE.Shape(); luk.moveTo(-1.45, 0); luk.lineTo(-1.45, 3.05); luk.lineTo(1.45, 3.05); luk.lineTo(1.45, 0); luk.lineTo(0.95, 0); luk.lineTo(0.95, 1.7); luk.absarc(0, 1.7, 0.95, 0, PI, false); luk.lineTo(-0.95, 0);
+  const gLuk = new THREE.ExtrudeGeometry(luk, { depth: 0.22, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 16 }), uw = gLuk.attributes.uv; for (let i = 0; i < uw.count; i++) uw.setXY(i, uw.getX(i) * 0.5, uw.getY(i) * 0.5);
+  const kat = (i) => (i / N) * PI * 2 + PI / N, naMurze = (r, y = 0, f = () => true) => Array.from({ length: N }, (_, i) => kat(i)).filter((k) => !wBramie(k) && f(k)).map((k) => macierz(sin(k) * r, y, cos(k) * r, k + PI));
+  wiele(scena, gLuk, murB, naMurze(R + 0.2)); wiele(scena, blok(0.42, 3.3, 0.42), murB, Array.from({ length: N }, (_, i) => (i / N) * PI * 2).filter((k) => !wBramie(k)).map((k) => macierz(sin(k) * (R + 0.05), 1.65, cos(k) * (R + 0.05), k)));
+  wiele(scena, blok(3.02, 0.34, 0.7), murB, Array.from({ length: N }, (_, i) => { const k = kat(i); return macierz(sin(k) * (R + 0.15), 3.32, cos(k) * (R + 0.15), k); })); wiele(scena, blok(1.1, 0.55, 0.42), murB, Array.from({ length: N * 2 }, (_, i) => { const k = (i / N / 2) * PI * 2; return macierz(sin(k) * (R + 0.25), 3.72, cos(k) * (R + 0.25), k); }));
+  // Trybuny
+  const RZ = 8, stopnie = mur(48, 0.5, { side: D }), siedz = mur(70, 1, { side: D });
+  for (let i = 0; i < RZ; i++) { const r = ARENA + 1.3 + i * 1.35, y = 3.3 + i * 0.82; const p = bezCienia(dodaj(scena, new THREE.RingGeometry(r - 0.5, r + 0.9, 128), siedz, 0, y, 0, -PI / 2)); const uv = p.geometry.attributes.uv, ps = p.geometry.attributes.position; for (let j = 0; j < uv.count; j++) uv.setXY(j, ps.getX(j) / 70 * 0.5, ps.getY(j) * 0.5); bezCienia(dodaj(scena, obrec(r + 0.88, 0.82), stopnie, 0, y + 0.41)); }
+  tlum(scena, RZ);
+  // Arkady i dach nad trybunami
+  const rA = ARENA + 1.3 + RZ * 1.35 + 0.5, yA = 3.3 + RZ * 0.82; bezCienia(dodaj(scena, new THREE.RingGeometry(rA - 1, rA + 4, 96), siedz, 0, yA, 0, -PI / 2)); bezCienia(dodaj(scena, obrec(rA + 3.4, 6), mur(70, 3, { side: D }), 0, yA + 3));
+  const kol = scalGeo([{ g: walec(0.27, 0.32, 3.4, 16), m: macierz(0, 1.9, 0) }, { g: blok(0.85, 0.22, 0.85), m: macierz(0, 0.11, 0) }, { g: blok(0.85, 0.25, 0.85), m: macierz(0, 3.7, 0) }]);
+  wiele(scena, kol, murB, Array.from({ length: 64 }, (_, i) => { const k = (i / 64) * PI * 2; return macierz(sin(k) * rA, yA, cos(k) * rA, k); }), false); wiele(scena, blok(3.62, 0.7, 0.75), murB, Array.from({ length: 64 }, (_, i) => { const k = ((i + 0.5) / 64) * PI * 2; return macierz(sin(k) * rA, yA + 4.15, cos(k) * rA, k); }), false);
+  bezCienia(dodaj(scena, new THREE.CylinderGeometry(rA + 4.2, rA - 0.9, 2.5, 96, 1, true), dach, 0, yA + 5.6));
   // Filary z pochodniami
-  for (const f of FILARY) {
-    const k = dodaj(scena, walec(f.r * 0.88, f.r * 0.94, 5, 20), m2, f.x, 2.5, f.z); k.receiveShadow = true; dodaj(scena, walec(f.r * 1.12, f.r * 1.2, 0.4, 20), m2, f.x, 0.2, f.z); dodaj(scena, walec(f.r * 1.2, f.r * 0.95, 0.45, 20), m2, f.x, 5.1, f.z);
-    const d = Math.hypot(f.x, f.z), n = [-f.x / d, -f.z / d], x = f.x + n[0] * 1.15, q = f.z + n[1] * 1.15; dodaj(scena, walec(0.05, 0.03, 0.7), DREWNO, x, 2.5, q); dodaj(scena, walec(0.1, 0.06, 0.15), ZELAZO, x, 2.85, q); ogien(scena, ruchome, x, 3.05, q);
-  }
-  // Bramy z kratą, wieże i chorągwie
+  const OG = []; const filar = scalGeo([{ g: walec(0.84, 0.9, 5.2, 28), m: macierz(0, 2.9, 0) }, { g: walec(1.02, 1.12, 0.34, 28), m: macierz(0, 0.17, 0) }, { g: walec(0.92, 1.02, 0.22, 28), m: macierz(0, 0.45, 0) }, { g: walec(1.05, 0.86, 0.3, 28), m: macierz(0, 5.4, 0) }, { g: blok(2.15, 0.3, 2.15), m: macierz(0, 5.68, 0) }]);
+  wiele(scena, filar, mur(3, 2.6), FILARY.map((f) => macierz(f.x, 0, f.z, los() * 3)));
+  for (const f of FILARY) { const d = hypot(f.x, f.z), n = [-f.x / d, -f.z / d], x = f.x + n[0] * 1.12, q = f.z + n[1] * 1.12, g = grupa(scena, x, 2.6, q); dodaj(g, walec(0.045, 0.03, 0.75), deski); dodaj(g, walec(0.1, 0.05, 0.16), ZELAZO, 0, 0.38); dodaj(g, new THREE.TorusGeometry(0.09, 0.014, 6, 14), ZELAZO, 0, 0.42, 0, PI / 2); OG.push([x, 3.02, q, 0.85]); swiatlo(scena, ruchome, x + n[0] * 0.2, 3.3, q + n[1] * 0.2, 26, 13); for (let i = 0; i < 2; i++) dodaj(scena, kula(0.1 + los() * 0.14, 7, 5), murB, f.x + (los() - 0.5) * 2.8, 0.04, f.z + (los() - 0.5) * 2.8); }
+  // Bramy: wieże, krata, kosze z ogniem
+  const stozek = material(T.dachowka, 5, 3);
   for (const b of BRAMY) {
-    const g = grupa(scena, b.x * 1.045, 0, b.z * 1.045); g.lookAt(0, 0, 0); for (const x of [-2, 2]) { dodaj(g, pudlo(0.9, 4.6, 1.3), m2, x, 2.3, 0); dodaj(g, walec(0.75, 0.75, 7, 16), m2, x * 1.25, 3.5, -1); dodaj(g, new THREE.ConeGeometry(1.05, 1.7, 16), st({ color: '#7a2a22', roughness: 0.9 }), x * 1.25, 7.8, -1); }
-    dodaj(g, pudlo(4.9, 0.9, 1.3), m2, 0, 4.3, 0); dodaj(g, pudlo(3.1, 3.9, 0.1), CZERN, 0, 1.9, -0.35);
-    for (let i = -3; i <= 3; i++) dodaj(g, walec(0.05, 0.05, 1.4, 8), ZELAZO, i * 0.46, 3.2, 0.1); for (let i = 0; i < 3; i++) dodaj(g, walec(0.04, 0.04, 3, 8), ZELAZO, 0, 2.7 + i * 0.5, 0.1, 0, 0, PI / 2);
+    const g = grupa(scena, b.x * 1.05, 0, b.z * 1.05); g.lookAt(0, 0, 0);
+    for (const x of [-2.1, 2.1]) { dodaj(g, blok(0.95, 5, 1.5), murB, x, 2.5, 0); dodaj(g, walec(1.05, 1.18, 10, 24), mur(4, 5), x * 1.35, 5, -1.3); dodaj(g, walec(1.3, 1.08, 0.6, 24), mur(4, 0.4), x * 1.35, 10.1, -1.3); dodaj(g, new THREE.ConeGeometry(1.55, 3.2, 24), stozek, x * 1.35, 12, -1.3); for (let i = 0; i < 8; i++) dodaj(g, blok(0.34, 0.5, 0.26), murB, x * 1.35 + sin(i * 0.785) * 1.18, 10.6, -1.3 + cos(i * 0.785) * 1.18, 0, i * 0.785); for (const y of [4, 7]) dodaj(g, pudlo(0.16, 0.75, 0.1), CZERN, x * 1.35, y, -0.16); }
+    dodaj(g, blok(5.2, 1.1, 1.5), murB, 0, 4.7, 0); for (let i = 0; i < 9; i++) { const a = (i / 8) * PI; dodaj(g, blok(0.5, 0.72, 0.5), murB, cos(a) * 1.72, 2.5 + sin(a) * 1.62, 0.62, 0, 0, a - PI / 2); } dodaj(g, pudlo(3.2, 4.4, 0.1), CZERN, 0, 2.1, -0.55);
+    for (let i = -3; i <= 3; i++) { dodaj(g, walec(0.045, 0.045, 1.9, 8), ZELAZO, i * 0.46, 3.35, 0.1); dodaj(g, new THREE.ConeGeometry(0.07, 0.2, 6), ZELAZO, i * 0.46, 2.32, 0.1, PI); } for (let i = 0; i < 3; i++) dodaj(g, pudlo(3, 0.09, 0.06), ZELAZO, 0, 2.75 + i * 0.55, 0.1);
+    for (const x of [-3.35, 3.35]) { const k = grupa(g, x, 0, 0.75); for (let i = 0; i < 3; i++) dodaj(k, walec(0.03, 0.03, 1.35, 6), ZELAZO, sin(i * 2.09) * 0.24, 0.62, cos(i * 2.09) * 0.24, cos(i * 2.09) * -0.25, 0, sin(i * 2.09) * 0.25); dodaj(k, new THREE.CylinderGeometry(0.36, 0.2, 0.28, 12, 1, true), st({ color: '#3a3b3f', metalness: 0.9, roughness: 0.55, side: D }), 0, 1.3); for (let i = 0; i < 5; i++) dodaj(k, walec(0.045, 0.045, 0.5, 6), deski, (los() - 0.5) * 0.25, 1.38, (los() - 0.5) * 0.25, los() * 3, 0, 1.3); k.updateWorldMatrix(true, false); const v = new THREE.Vector3(0, 1.42, 0).applyMatrix4(k.matrixWorld); OG.push([v.x, v.y, v.z, 1.35]); }
   }
-  for (let i = 0; i < 12; i++) {
-    const k = ((i + 0.5) * PI) / 6, g = grupa(scena, sin(k) * (ARENA + 0.1), 3.5, cos(k) * (ARENA + 0.1)); g.lookAt(0, 3.5, 0); dodaj(g, walec(0.05, 0.05, 3, 8), DREWNO, 0, 1.3, 0);
-    const mat = st({ side: THREE.DoubleSide, roughness: 0.9, map: tekstura(128, 256, (c) => { const [a, b] = [['#1f4a94', '#e0b860'], ['#8f1f1a', '#efe4c8'], ['#2f5a34', '#e0b860']][i % 3]; c.fillStyle = a; c.fillRect(0, 0, 128, 256); c.fillStyle = b; c.fillRect(52, 20, 24, 190); c.fillRect(20, 70, 88, 24); c.fillRect(0, 236, 128, 20); c.strokeStyle = b; c.lineWidth = 8; c.strokeRect(4, 4, 120, 248); }) });
-    const f = dodaj(g, new THREE.PlaneGeometry(1.15, 2.3, 6, 10), mat, 0, -0.15, 0.32); dodaj(g, walec(0.035, 0.035, 1.35, 8), DREWNO, 0, 1.02, 0.3, 0, 0, PI / 2); ruchome.flagi.push([f, i]);
-  }
-  // Zamek i wzgórza w tle
-  const zam = grupa(scena, 40, -1, -105), kz = kamien(4, 4); for (const [x, q, r, h] of [[-24, 0, 5, 30], [24, 0, 5, 30], [-12, -16, 6, 40], [14, -14, 6, 46], [0, 6, 4, 24]]) { dodaj(zam, walec(r, r * 1.08, h, 18), kz, x, h / 2, q); dodaj(zam, new THREE.ConeGeometry(r * 1.3, r * 2.4, 18), st({ color: '#5a2c2a', roughness: 1 }), x, h + r * 1.2, q); } dodaj(zam, pudlo(50, 17, 4), kz, 0, 8.5, 0); dodaj(zam, pudlo(26, 28, 16), kz, 0, 14, -12); for (let i = -8; i <= 8; i++) dodaj(zam, pudlo(1.6, 2, 4.2), kz, i * 3, 18, 0);
-  for (let i = 0; i < 16; i++) { const k = (i / 16) * PI * 2 + 0.2, r = 170 + los() * 50; dodaj(scena, kula(1, 20, 10), st({ color: ['#4d6136', '#5d6d40', '#6a7a56'][i % 3], roughness: 1 }), sin(k) * r, -8, cos(k) * r).scale.set(50 + los() * 30, 20 + los() * 26, 40); }
-  return ruchome;
+  for (let i = 0; i < 16; i++) { const k = ((i + 0.5) / 16) * PI * 2; OG.push([sin(k) * (rA - 0.6), yA + 2.3, cos(k) * (rA - 0.6), 0.9]); }
+  ogien(scena, OG); ruchome.zrodla = OG;
+  // Chorągwie falujące w shaderze
+  const herby = [['#173a86', '#e0b04c'], ['#8a1712', '#eadfc4'], ['#1f4a2c', '#d9a83e']].map(([a, b], n) => { const m = st({ side: D, roughness: 0.92, map: tekstura(256, 512, (c) => { c.fillStyle = a; c.fillRect(0, 0, 256, 512); for (let i = 0; i < 7000; i++) { c.fillStyle = i % 2 ? '#0002' : '#fff1'; c.fillRect(los() * 256, los() * 512, 1, 8); } c.fillStyle = c.strokeStyle = b; c.lineWidth = 10; c.strokeRect(10, 10, 236, 492); c.save(); c.translate(128, 215); if (n === 0) { c.fillRect(-14, -140, 28, 280); c.fillRect(-80, -60, 160, 28); } else if (n === 1) { for (let i = 0; i < 6; i++) { c.rotate(PI / 3); c.beginPath(); c.moveTo(0, -20); c.quadraticCurveTo(44, -70, 0, -120); c.quadraticCurveTo(-44, -70, 0, -20); c.fill(); } } else { c.beginPath(); c.moveTo(-85, 60); c.lineTo(-95, -60); c.lineTo(-45, -10); c.lineTo(0, -90); c.lineTo(45, -10); c.lineTo(95, -60); c.lineTo(85, 60); c.fill(); } c.restore(); }) }); falowanie(m); return m; });
+  for (let i = 0; i < 24; i++) { const k = ((i + 0.5) * PI) / 12; if (wBramie(k)) continue; const g = grupa(scena, sin(k) * (R - 0.02), 3.35, cos(k) * (R - 0.02)); g.lookAt(0, 3.35, 0); dodaj(g, new THREE.PlaneGeometry(1.05, 2.3, 8, 16), herby[i % 3], 0, -1.2, 0.36); dodaj(g, walec(0.03, 0.03, 1.3, 8), deski, 0, -0.05, 0.36, 0, 0, PI / 2); }
+  for (const b of BRAMY) for (const x of [-1, 1]) { const k = Math.atan2(b.x, b.z) + x * 0.125, g = grupa(scena, sin(k) * (R + 1.6), 12.8, cos(k) * (R + 1.6)); dodaj(g, walec(0.04, 0.05, 3, 6), deski); const f = dodaj(g, new THREE.PlaneGeometry(2.4, 1, 14, 6), herby[1], 1.2, 0.9, 0); f.castShadow = false; }
+  // Drobiazgi pod murem: stojaki, beczułki, siano, kamienie, trawa
+  for (let i = 0; i < 10; i++) { const k = i * 0.628 + 0.32; if (wBramie(k)) continue; const g = grupa(scena, sin(k) * (ARENA - 0.25), 0, cos(k) * (ARENA - 0.25)); g.lookAt(0, 0, 0); if (i % 2) { for (const x of [-0.7, 0.7]) dodaj(g, pudlo(0.08, 1.2, 0.08), deski, x, 0.6, 0); for (const y of [0.45, 1.05]) dodaj(g, pudlo(1.55, 0.07, 0.07), deski, 0, y, 0.03); for (let j = 0; j < 4; j++) { dodaj(g, walec(0.017, 0.017, 2.1, 6), deski, -0.5 + j * 0.33, 1.02, 0.12, -0.09); dodaj(g, new THREE.ConeGeometry(0.035, 0.24, 6), ZELAZO, -0.5 + j * 0.33, 2.16, 0.02, -0.09); } } else { dodaj(g, walec(0.34, 0.34, 0.9, 16), deski, -0.4, 0.45, 0); for (const y of [0.18, 0.72]) dodaj(g, new THREE.TorusGeometry(0.345, 0.018, 6, 24), ZELAZO, -0.4, y, 0, PI / 2); dodaj(g, pudlo(0.75, 0.6, 0.55), deski, 0.5, 0.3, 0, 0, 0.3); } }
+  const roz = (n, r0, r1) => Array.from({ length: n }, () => { const k = los() * PI * 2, r = r0 + (r1 - r0) * los() ** 0.6; return [sin(k) * r, cos(k) * r]; });
+  wiele(scena, new THREE.IcosahedronGeometry(0.06, 1), murB, roz(420, 3, 21.9).map(([x, z]) => { const q = 0.25 + los() ** 3 * 2.2; return macierz(x, 0.005, z, los() * 6, q, q * 0.6, q * 1.3); }));
+  const zdzb = new THREE.PlaneGeometry(0.018, 0.3, 1, 3).translate(0, 0.14, 0), kepa = scalGeo(Array.from({ length: 11 }, () => ({ g: zdzb, m: macierz((los() - 0.5) * 0.14, 0, (los() - 0.5) * 0.14, los() * 6, 1, 0.5 + los() * 0.9, 1, (los() - 0.5) * 0.9) }))), tr = st({ color: '#8c8043', roughness: 1, side: D }); falowanie(tr, 0.05); wiele(scena, kepa, tr, roz(260, 19, 21.9).map(([x, z]) => macierz(x, 0, z, los() * 6, 1.1, 0.7 + los(), 1.1)), false);
+  wiele(scena, pudlo(0.006, 0.004, 0.2), st({ color: '#b99a55', roughness: 1 }), roz(900, 2, 21.9).map(([x, z]) => macierz(x, 0.006, z, los() * 6, 1, 1, 0.5 + los())), false);
+  // Zamek, góry i las w oddali
+  const zam = grupa(scena, 62, 0, -165), kz = mur(7, 9); for (const [x, q, r, h] of [[-34, 0, 7, 44], [34, 0, 7, 44], [-17, -22, 8, 60], [20, -20, 9, 74], [0, 8, 5, 34]]) { bezCienia(dodaj(zam, walec(r, r * 1.08, h, 24), kz, x, h / 2, q)); bezCienia(dodaj(zam, walec(r * 1.18, r, 3, 24), kz, x, h, q)); bezCienia(dodaj(zam, new THREE.ConeGeometry(r * 1.3, r * 2.8, 24), stozek, x, h + 1.5 + r * 1.4, q)); } bezCienia(dodaj(zam, blok(70, 26, 6, 0.12), murB, 0, 13, 0)); bezCienia(dodaj(zam, blok(38, 42, 24, 0.12), murB, 0, 21, -18)); for (let i = -11; i <= 11; i++) bezCienia(dodaj(zam, blok(2, 3, 6.4, 0.2), murB, i * 3.1, 27, 0));
+  for (const [r, h, kl, sk] of [[330, 85, '#3d4a3a', 5], [560, 210, '#59606e', 9]]) { const g = new THREE.CylinderGeometry(r, r * 1.1, 1, 256, 10, true), a = g.attributes.position; for (let i = 0; i < a.count; i++) { const k = Math.atan2(a.getX(i), a.getZ(i)), t = a.getY(i) + 0.5; let w = 0, am = 1; for (let o = 0; o < 6; o++) { w += Math.abs(sin(k * sk * 1.7 ** o * 1 + o * 1.7) * cos(k * (sk + 2) * 1.6 ** o + o)) * am; am *= 0.52; } const nr = r * (1.35 - 0.35 * (1 - t)) + sin(k * 40 + t * 9) * 7 * t; a.setXYZ(i, sin(k) * nr, t * h * (0.28 + w * 0.5) - 6, cos(k) * nr); } g.computeVertexNormals(); bezCienia(dodaj(scena, g, st({ color: kl, roughness: 1, side: D, flatShading: h > 100 }))); }
+
+  scalNieruchome(scena);
+  ruchome.krok = (t, zapal, moc) => { CZAS.value = t; ZAPAL.value += (zapal - ZAPAL.value) * 0.06; OGNIE.value = moc; for (const [l, f, i] of ruchome.swiatla) l.intensity = i * moc * (0.9 + sin(t * 11 + f) * 0.09 + sin(t * 23 + f * 2) * 0.07 + sin(t * 5 + f) * 0.06); };
+  ruchome.deski = deski; return ruchome;
 }
-function ogien(scena, ruchome, x, y, z) {
-  const g = grupa(scena, x, y, z); for (const [r, h, k] of [[0.13, 0.5, '#ff5a10'], [0.09, 0.36, '#ffb020'], [0.05, 0.22, '#fff0b0']]) { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 9), new THREE.MeshBasicMaterial({ color: k, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending })); m.position.y = h / 2 - 0.05; g.add(m); }
-  const l = new THREE.PointLight('#ff8a3a', 14, 9, 1.8); l.position.y = 0.3; g.add(l); ruchome.ognie.push([g, l, los() * 9]);
+// Nieruchome siatki o tym samym materiale stają się jedną: mniej pracy dla procesora i karty.
+function scalNieruchome(scena) {
+  scena.updateMatrixWorld(true); const wg = new Map();
+  scena.traverse((m) => { if (!m.isMesh || m.isInstancedMesh || m.material.isShaderMaterial || m.material.userData.falujaca) return; const k = m.material.uuid + m.castShadow; if (!wg.has(k)) wg.set(k, []); wg.get(k).push(m); });
+  for (const l of wg.values()) { if (l.length < 2) continue; const m = new THREE.Mesh(scalGeo(l.map((q) => ({ g: q.geometry, m: q.matrixWorld }))), l[0].material); m.castShadow = l[0].castShadow; m.receiveShadow = true; for (const q of l) q.removeFromParent(); scena.add(m); }
+}
+function swiatlo(scena, ruchome, x, y, z, moc, zasieg) { const l = new THREE.PointLight('#ff8b3d', moc, zasieg, 1.7); l.position.set(x, y, z); scena.add(l); ruchome.swiatla.push([l, los() * 9, moc]); }
+function falowanie(m, sila = 0.16) { m.userData.falujaca = true;
+  m.onBeforeCompile = (s) => { s.uniforms.czas = CZAS; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float czas;').replace('#include <begin_vertex>', `#include <begin_vertex>
+    vec4 ko = modelMatrix * vec4(1.,2.,3.,1.);
+    #ifdef USE_INSTANCING
+      ko.xz += instanceMatrix[3].xz; float od = position.y;
+    #else
+      float od = 1. - uv.y;
+    #endif
+    transformed.z += (sin(czas * 2.3 + od * 5. + ko.x + ko.z * 1.7) + sin(czas * 3.9 + uv.x * 4. + od * 8. + ko.x) * .4) * ${sila.toFixed(3)} * od;`); }; m.customProgramCacheKey = () => 'fala' + sila;
+}
+// Płomienie: jedna siatka tablic zwróconych do kamery, kształt liczony z szumu.
+function ogien(scena, zrodla) {
+  const g = new THREE.InstancedBufferGeometry(); g.index = null; const p = new THREE.PlaneGeometry(1, 1); g.setIndex(p.index); g.setAttribute('position', p.attributes.position); g.setAttribute('uv', p.attributes.uv); g.setAttribute('gdzie', new THREE.InstancedBufferAttribute(new Float32Array(zrodla.flat()), 4)); g.instanceCount = zrodla.length;
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { czas: CZAS, moc: OGNIE }, vertexShader: 'attribute vec4 gdzie; varying vec2 u; varying float f; void main(){ u = uv; f = gdzie.x * 3.1 + gdzie.z; vec3 r = vec3(viewMatrix[0][0], 0., viewMatrix[2][0]); vec3 q = gdzie.xyz + normalize(r) * position.x * gdzie.w * .95 + vec3(0., (position.y + .42) * gdzie.w * 1.35, 0.); gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }',
+    fragmentShader: `precision highp float; varying vec2 u; varying float f; uniform float czas, moc; ${SZUM_GLSL} void main(){ vec2 p = u; float n = fbm(vec2(p.x * 2.6 + f, p.y * 2.1 - czas * 1.9 + f)) - .5; p.x += n * .5 * p.y; float x = abs(p.x - .5) * 2., w = mix(.44, .02, pow(p.y, .8)) * smoothstep(0., .13, p.y); float a = smoothstep(w, w * .15, x + (fbm(vec2(p.x * 5., p.y * 4. - czas * 2.8) + f) - .42) * .38) * smoothstep(1., .5, p.y); vec3 c = mix(vec3(2.6,.42,.05), vec3(5.5,2.9,.85), smoothstep(.25, .95, a) * (1.15 - p.y)); gl_FragColor = vec4(c * a * (1.5 + moc * .5) + vec3(1.,.36,.09) * .16 * moc * smoothstep(.5, 0., length((u - vec2(.5,.4)))), a); }` })); m.frustumCulled = false; m.renderOrder = 3; scena.add(m);
+}
+// Tłum: sylwetki siedzące na ławach, w zapale wstają i wyrzucają ręce. Wszystko w shaderze.
+function tlum(scena, rzedy) {
+  const cz = [], d = (g, rola, m) => { const n = g.attributes.position.count; cz.push({ g, m, rola, n }); };
+  d(new THREE.CapsuleGeometry(0.17, 0.26, 2, 7), 0, macierz(0, 0.38, 0, 0, 1.12, 1, 0.78)); d(new THREE.CapsuleGeometry(0.1, 0.25, 2, 6), 0, macierz(0, 0.56, 0, 0, 1, 1, 0.9, 0, PI / 2)); d(walec(0.05, 0.06, 0.12, 5), 1, macierz(0, 0.72, 0)); d(kula(0.098, 8, 6), 1, macierz(0, 0.85, 0.01, 0, 0.88, 1.15, 1)); d(kula(0.022, 5, 4), 1, macierz(0, 0.84, 0.11)); d(new THREE.SphereGeometry(0.108, 8, 5, 0, 7, 0, 1.75), 2, macierz(0, 0.87, -0.012, 0, 0.95, 1.12, 1.02, -0.35));
+  for (const x of [-1, 1]) { d(new THREE.CapsuleGeometry(0.075, 0.3, 1, 5), 3, macierz(x * 0.1, 0.12, 0.2, 0, 1, 1, 1, PI / 2)); d(new THREE.CapsuleGeometry(0.055, 0.3, 1, 4), 3, macierz(x * 0.1, -0.1, 0.38)); d(new THREE.CapsuleGeometry(0.052, 0.22, 1, 5), 4 + (x > 0), macierz(x * 0.24, 0.44, 0.02)); d(new THREE.CapsuleGeometry(0.04, 0.2, 1, 5), 4 + (x > 0), macierz(x * 0.23, 0.26, 0.12, 0, 1, 1, 1, -1)); d(kula(0.045, 5, 4), 6 + (x > 0), macierz(x * 0.23, 0.21, 0.24)); }
+  const g = scalGeo(cz.map(({ g: q, m }) => ({ g: q, m }))), rola = []; for (const c of cz) for (let i = 0; i < c.n; i++) rola.push(c.rola); g.setAttribute('rola', new THREE.Float32BufferAttribute(rola, 1));
+  const l = []; for (let r = 0; r < rzedy; r++) { const R = ARENA + 1.35 + r * 1.35, n = floor((R * PI * 2) / 0.62); for (let i = 0; i < n; i++) if (los() < 0.86) { const k = ((i + (los() - 0.5) * 0.35) / n) * PI * 2; if (r < 3 && BRAMY.some((b) => hypot(b.x * 1.08 - sin(k) * R, b.z * 1.08 - cos(k) * R) < 3.6)) continue; l.push([sin(k) * R, 3.72 + r * 0.82, cos(k) * R, k + PI + (los() - 0.5) * 0.4, 0.92 + los() * 0.2]); } }
+  const m = wiele(scena, g, st({ roughness: 0.95 }), l.map(([x, y, z, k, q]) => macierz(x, y, z, k, q, q, q)), false), kol = new THREE.Color(), dod = new Float32Array(l.length * 3); l.forEach((_, i) => { m.setColorAt(i, kol.set(['#7a2018', '#24427a', '#94702f', '#3f5230', '#5f4d3a', '#8b8069', '#4b274a', '#2c2a2e', '#a08b5e', '#64331a'][floor(los() * 10)]).multiplyScalar(0.55 + los() * 0.6)); dod.set([los() * 6.28, los(), los()], i * 3); }); g.setAttribute('dod', new THREE.InstancedBufferAttribute(dod, 3));
+  m.material.onBeforeCompile = (s) => { s.uniforms.czas = CZAS; s.uniforms.zapal = ZAPAL;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float rola; attribute vec3 dod; uniform float czas, zapal; varying float vRola; varying vec3 vDod; mat2 ob(float a){ return mat2(cos(a), sin(a), -sin(a), cos(a)); }')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRola = rola; vDod = dod; float t = czas * (2.6 + dod.y * 2.) + dod.x, ch = smoothstep(dod.z * .75, dod.z * .75 + .25, zapal + .05 * step(.94, dod.y)), wst = ch * (.8 + .2 * sin(t * 2.6));
+        if (rola > 3.5) { float bk = mod(rola, 2.) > .5 ? 1. : -1.; vec3 os = vec3(bk * .22, .58, 0.); vec3 q = transformed - os; q.yz = ob(-(.1 * sin(t * .5) + ch * (2.35 + .45 * sin(t * 3.1 + bk)))) * q.yz; q.xy = ob(bk * -.22 * ch) * q.xy; transformed = q + os; }
+        if (rola > 2.5 && rola < 3.5) { transformed.yz = mix(transformed.yz, vec2(transformed.y - max(0., transformed.z - .05) * .9 - .02, transformed.z * .35), wst); }
+        transformed.x += sin(t * .45 + dod.y * 9.) * .035 * max(0., transformed.y); transformed.y += wst * .3 + abs(sin(t * 2.4)) * ch * .12;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRola; varying vec3 vDod;').replace('#include <color_fragment>', `vec3 sk = mix(vec3(.55,.31,.2), vec3(.3,.16,.09), vDod.z * vDod.z), wl = mix(vec3(.05,.03,.02), vec3(.3,.17,.07), vDod.y * vDod.y), ub = vColor.rgb;
+        diffuseColor.rgb = vRola < .5 ? ub : vRola < 1.5 ? sk : vRola < 2.5 ? (vDod.x > 4.2 ? ub * .7 : wl) : vRola < 3.5 ? ub * .45 : vRola < 5.5 ? ub * .9 : sk;`); };
 }

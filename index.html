@@ -20,16 +20,24 @@
   #podpowiedz { left: 50%; bottom: 24%; transform: translateX(-50%); font-size: 18px; } kbd { background: #fff2; border: 1px solid #fff4; border-radius: 3px; padding: 0 7px; font: inherit; font-weight: bold; }
   #komunikat { left: 50%; top: 20%; transform: translateX(-50%); text-align: center; font-size: 34px; font-weight: bold; color: var(--zloto); opacity: 0; transition: opacity .4s; width: 90vw; }
   #boss { left: 50%; top: 18px; width: min(480px, 42vw); transform: translateX(-50%); text-align: center; font-weight: bold; }
-  #bol { inset: 0; box-shadow: inset 0 0 170px 40px #a00c; opacity: 0; }
-  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #0006; } #menu[hidden], .hud[hidden] { display: none; }
-  #menu > div { background: var(--tlo); border: 1px solid var(--zloto); border-top: 6px solid #8f1f1a; padding: 26px 34px; width: min(620px, 94vw); max-height: 94vh; overflow: auto; }
-  h1 { margin: 0; color: var(--zloto); font-size: 40px; line-height: 1.15; } p { margin: 10px 0; } dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 14px 0; } dt { white-space: nowrap; } dd { margin: 0; }
+  #kondycja { left: 22px; bottom: 82px; width: 220px; } #kondycja .pasek { height: 10px; } #kondycja .pasek i { background: linear-gradient(#9bc26a, #4d7430); } #kondycja.pusto .pasek { border-color: #ff6a4a; }
+  #szal { left: 22px; bottom: 104px; width: 160px; font-size: 13px; } #szal .pasek { height: 8px; } #szal .pasek i { background: linear-gradient(#ffb347, #d1480f); } #szal.on b { color: #ffb347; } #szal.on .pasek { box-shadow: 0 0 14px #ff8a2a; }
+  #seria { right: 26px; top: 18px; font-size: 22px; font-weight: bold; color: #ffcf7a; }
+  #dary { z-index: 2; position: fixed; inset: 0; display: grid; place-content: center; gap: 22px; text-align: center; background: radial-gradient(#0008, #000d); } #dary[hidden] { display: none; } #dary h2 { margin: 0; font-size: 34px; color: var(--zloto); } #dary div { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; }
+  #dary button { width: 230px; min-height: 190px; padding: 20px; display: flex; flex-direction: column; gap: 14px; align-items: center; background: #1b130deb; border-top: 4px solid #8f1f1a; } #dary button:hover { background: #33210f; } #dary b { font-size: 21px; color: var(--zloto); } #dary span { font-size: 16px; font-weight: normal; }
+  #menu { z-index: 3; position: fixed; inset: 0; display: grid; place-items: center; background: #0006; } #menu[hidden], .hud[hidden] { display: none; }
+  #menu > div { background: var(--tlo); border: 1px solid var(--zloto); border-top: 6px solid #8f1f1a; padding: 18px 34px; width: min(660px, 94vw); max-height: 94vh; overflow: auto; }
+  h1 { margin: 0; color: var(--zloto); font-size: 40px; line-height: 1.15; } p { margin: 10px 0; } dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 10px 0; font-size: 15px; } dt { white-space: nowrap; } dd { margin: 0; }
+  select { font: 15px Georgia, serif; padding: 6px; background: #2a1d12; color: var(--tekst); border: 1px solid var(--zloto); }
   button { font: bold 19px Georgia, serif; padding: 11px 28px; background: #8f1f1a; color: #fff3dc; border: 1px solid var(--zloto); cursor: pointer; } button:focus-visible { outline: 3px solid #fff; }
 </style>
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=3", "./logika.js": "./logika.js?v=3", "./postac.js": "./postac.js?v=3", "./bronie.js": "./bronie.js?v=3", "./arena.js": "./arena.js?v=3", "./grafika.js": "./grafika.js?v=3", "./czastki.js": "./czastki.js?v=3", "./dzwiek.js": "./dzwiek.js?v=3" } }</script>
 </head>
 <body>
-<div class="hud" id="bol"></div>
+<div class="hud" id="szal"><b></b><div class="pasek"><i></i></div></div>
+<div class="hud" id="kondycja"><div class="pasek"><i></i></div></div>
+<div class="hud" id="seria"></div>
+<div id="dary" hidden role="dialog" aria-label="Wybierz dar"><h2>Wybierz dar</h2><div></div></div>
 <div class="hud" id="fala"></div>
 <div class="hud" id="boss" hidden><span></span><div class="pasek"><i></i></div></div>
 <div class="hud" id="celownik"></div>
@@ -39,20 +47,24 @@
 <div class="hud" id="bronie"></div>
 <div id="menu"><div>
   <h1 id="tytul">Arena Rycerza</h1>
-  <p id="opis">Stoisz sam pośrodku areny. Podnieś broń, zanim otworzą się bramy, i przetrwaj 15 fal wrogów, by zdobyć koronę.</p>
-  <p>Rycerz sam zwraca się do najbliższego wroga, a kamera podąża za nim. Wystarczy, że chodzisz i bijesz. Możesz grać samą klawiaturą albo klawiaturą i myszą.</p>
+  <p id="opis">Stoisz sam pośrodku areny. Podnieś broń, przetrwaj 15 fal i pokonaj Króla Popiołów, by zdobyć koronę.</p>
+  <p>Rycerz sam zwraca się do wroga. Ciosy i uniki zużywają kondycję (zielony pasek). Tarcza podniesiona tuż przed ciosem go odbija i odsłania wroga. Beczki wybuchają.</p>
   <dl>
     <dt><kbd>WSAD</kbd></dt><dd>ruch</dd>
     <dt><kbd>J</kbd> lub lewy przycisk</dt><dd>cios, można trzymać; łuk: przytrzymaj i puść</dd>
+    <dt><kbd>U</kbd> lub <kbd>R</kbd></dt><dd>mocny cios, łamie tarcze</dd>
+    <dt><kbd>I</kbd> lub <kbd>F</kbd></dt><dd>tarcza (przytrzymaj); w porę: parowanie</dd>
+    <dt><kbd>O</kbd> lub <kbd>C</kbd></dt><dd>kopniak, wpycha w mur i łamie gardę</dd>
+    <dt><kbd>P</kbd> lub <kbd>X</kbd></dt><dd>szał, gdy pasek jest pełny</dd>
     <dt><kbd>K</kbd> lub prawy przycisk</dt><dd>rzut trzymaną bronią</dd>
     <dt><kbd>L</kbd>, <kbd>spacja</kbd> lub <kbd>Shift</kbd></dt><dd>unik, przerywa też własny cios</dd>
     <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> lub kółko</dt><dd>zmiana broni</dd>
     <dt><kbd>E</kbd></dt><dd>zamiana broni; do wolnego miejsca wpada sama</dd>
     <dt>mysz lub strzałki</dt><dd>własne ustawienie kamery, <kbd>Q</kbd> wyłącza podążanie</dd>
-    <dt><kbd>Esc</kbd></dt><dd>pauza</dd>
+    <dt><kbd>Esc</kbd>, <kbd>M</kbd></dt><dd>pauza, dźwięk</dd>
   </dl>
-  <button id="graj">Wejdź na arenę</button> <span id="rekord"></span>
+  <button id="graj">Wejdź na arenę</button> <label>Grafika: <select id="grafika"><option value="auto">automatyczna</option><option value="ultra">ultra (mocna karta)</option><option value="szybka">szybka</option></select></label> <span id="rekord"></span>
 </div></div>
-<script type="module" src="gra.js"></script>
+<script type="module" src="gra.js?v=3"></script>
 </body>
 </html>

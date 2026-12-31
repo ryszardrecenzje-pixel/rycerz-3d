@@ -2,6 +2,7 @@
 // krew na materiałach i odcinane części ciała.
 import * as THREE from 'three';
 import { modelBroni } from './bronie.js';
+import { MOKRO } from './grafika.js';
 const { PI, sin, cos, min, max, abs, floor, exp, sqrt } = Math;
 const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(777);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -25,16 +26,17 @@ export const PLUSK = T.plusk;
 // Materiał, na którym może pojawić się krew (uniform krew: 0..1).
 function zKrwia(m, krew) {
   m.onBeforeCompile = (s) => {
-    s.uniforms.krew = krew;
+    s.uniforms.krew = krew; s.uniforms.mokro = MOKRO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMiejsce;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMiejsce = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vMiejsce; uniform float krew; float plamaKrwi;
+      varying vec3 vMiejsce; uniform float krew, mokro; float plamaKrwi, brud;
       float lk(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5); }
       float sk(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(lk(i),lk(i+vec3(1,0,0)),f.x),mix(lk(i+vec3(0,1,0)),lk(i+vec3(1,1,0)),f.x),f.y),mix(mix(lk(i+vec3(0,0,1)),lk(i+vec3(1,0,1)),f.x),mix(lk(i+vec3(0,1,1)),lk(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+      brud = sk(vMiejsce * 6.) * .55 + sk(vMiejsce * 31.) * .3 + sk(vMiejsce * 90.) * .15; diffuseColor.rgb *= mix(.5, 1.22, smoothstep(.15, .8, brud)) * (1. - mokro * .22);
       plamaKrwi = krew > .01 ? smoothstep(.86 - krew * .46, .92 - krew * .46, sk(vMiejsce * 13.) * .6 + sk(vMiejsce * vec3(46., 15., 46.)) * .4) : 0.;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.1, .002, .003), plamaKrwi * .93);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .2, plamaKrwi);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (.5 - brud) * .32 - mokro * .22, .12, 1.); roughnessFactor = mix(roughnessFactor, .2, plamaKrwi);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1. - plamaKrwi;');
   };
   m.customProgramCacheKey = () => 'krew'; return m;
@@ -46,7 +48,7 @@ function materialy(o, krew) {
   const m = {
     stal: PBR({ color: o.stal ?? '#8d939b', metalness: 0.96, roughness: o.matowa ? 0.72 : 0.5, roughnessMap: T.rysy, bumpMap: T.rysy, bumpScale: 0.35 }), okucie: PBR({ color: o.okucie ?? '#b98a35', metalness: 0.95, roughness: 0.36 }),
     kolczuga: PBR({ map: T.kolM, bumpMap: T.kolB, bumpScale: 2.2, metalness: 0.75, roughness: 0.48 }), pikowana: PBR({ color: o.pikowana ?? '#8a7a5c', bumpMap: T.pik, bumpScale: 7, roughness: 0.95 }),
-    tkanina: PBR({ color: o.tkanina, bumpMap: T.splot, bumpScale: 0.9, roughness: 0.94 }), znak: PBR({ color: o.znak, roughness: 0.85 }), skora: PBR({ color: o.skora ?? '#4a2d1a', bumpMap: T.skora, bumpScale: 1.6, roughness: 0.68 }),
+    tkanina: new THREE.MeshPhysicalMaterial({ side: D, color: o.tkanina, bumpMap: T.splot, bumpScale: 0.9, roughness: 0.94, sheen: 0.7, sheenRoughness: 0.5, sheenColor: new THREE.Color(o.tkanina).lerp(new THREE.Color('#fff'), 0.35) }), znak: PBR({ color: o.znak, roughness: 0.85 }), skora: PBR({ color: o.skora ?? '#4a2d1a', bumpMap: T.skora, bumpScale: 1.6, roughness: 0.68 }),
     cialo: PBR({ vertexColors: true, bumpMap: T.cera, bumpScale: 0.35, roughness: 0.62 }), wlosy: PBR({ color: o.wlosy ?? '#2e1c10', roughness: 0.85 }), czern: PBR({ color: '#050505', roughness: 1 }), pioro: PBR({ color: o.pioro ?? '#8c1518', roughness: 0.95 }), teczowka: PBR({ color: '#3d2a18', roughness: 0.1 }), oko: PBR({ color: '#c9c1b2', roughness: 0.15 }), zar: PBR({ color: '#ff2a10', emissive: '#ff2a10', emissiveIntensity: 2.5 }),
   };
   for (const k in m) zKrwia(m[k], krew); return m;
@@ -89,7 +91,7 @@ function glowa(gruby) {
 function kosmyki(r, mat, ile, gdzie, dl, gr) { const g = []; for (let i = 0; i < ile; i++) { const [p, k] = gdzie(los(), los()), c = new THREE.ConeGeometry(gr * (0.6 + los() * 0.7), dl * (0.6 + los() * 0.7), 4); c.translate(0, dl * 0.4, 0); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), k.normalize())); c.translate(p.x, p.y, p.z); g.push(c); } dodaj(r, scalGeo(g.map((q) => ({ g: q }))), mat); }
 
 const CIALO = [0.6, 0.35, 0.24];
-function scalGeo(l) {
+export function scalGeo(l) {
   const poz = [], nor = [], uv = [], kol = [], ind = []; let baza = 0; const v = V(), nm = new THREE.Matrix3();
   for (const { g, m } of l) {
     const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, C = g.attributes.color; if (m) nm.getNormalMatrix(m);
@@ -102,7 +104,7 @@ function scalGeo(l) {
 function scal(g) {
   for (const d of [...g.children]) if (!d.isMesh) scal(d);
   const wg = new Map(); for (const m of g.children.filter((q) => q.isMesh)) { m.updateMatrix(); if (!wg.has(m.material)) wg.set(m.material, []); wg.get(m.material).push({ g: m.geometry, m: m.matrix }); g.remove(m); }
-  for (const [mat, l] of wg) { const m = new THREE.Mesh(scalGeo(l), mat); m.castShadow = m.receiveShadow = true; g.add(m); }
+  for (const [mat, l] of wg) { const m = new THREE.Mesh(scalGeo(l), mat); m.castShadow = !['okucie', 'oko', 'teczowka', 'czern', 'znak', 'zar', 'cialo'].includes(mat.name) || mat.userData.glowny; m.receiveShadow = true; g.add(m); }
 }
 
 // ---------- stroje ----------
@@ -111,7 +113,12 @@ export const STROJE = {
   piechur: { stal: '#77756f', matowa: true, okucie: '#5d5a55', tkanina: '#6e1f1a', znak: '#c8b48a', zbroja: 'kolcza', helm: 'kapalin', tarcza: true },
   lucznik: { tkanina: '#34482a', znak: '#1e2a18', zbroja: 'skorzana', helm: 'kaptur', wlosy: '#5a3a1e', pikowana: '#6f6246' },
   osilek:  { stal: '#5f5b57', matowa: true, okucie: '#3f3b38', tkanina: '#4d3520', znak: '#2a1a10', zbroja: 'naga', helm: 'nosal', gruby: 1.24, wlosy: '#3b1f0f' },
-  czarny:  { stal: '#2b2c31', okucie: '#7d1a1c', tkanina: '#3a0a10', znak: '#a01c22', zbroja: 'plytowa', helm: 'garnczkowy', pioro: '#1a0c0e', tarcza: true, gruby: 1.08, plaszcz: [0.62, 1.12] },
+  czarny:  { stal: '#2b2c31', okucie: '#7d1a1c', tkanina: '#3a0a10', znak: '#a01c22', zbroja: 'plytowa', helm: 'garnczkowy', pioro: '#1a0c0e', tarcza: true, gruby: 1.08, plaszcz: [0.62, 1.12], rogi: true },
+  tarczownik: { stal: '#6d7176', okucie: '#8a7440', tkanina: '#2c3440', znak: '#a8915a', zbroja: 'kolcza', helm: 'garnczkowy', tarcza: 1.28, gruby: 1.06 },
+  wlocznik: { stal: '#7c7467', matowa: true, okucie: '#6b5a3a', tkanina: '#5a4a16', znak: '#c9b070', zbroja: 'skorzana', helm: 'kapalin', wlosy: '#6b4a22', bezKolczana: true },
+  berserk: { stal: '#4d4a48', matowa: true, okucie: '#2f2c2a', tkanina: '#3b1712', znak: '#7a1a12', zbroja: 'naga', helm: 'brak', gruby: 1.04, wlosy: '#7a2f12' },
+  kat:     { stal: '#35312f', matowa: true, okucie: '#5a1512', tkanina: '#120d0d', znak: '#5a1512', zbroja: 'naga', helm: 'kaptur', gruby: 1.3, wlosy: '#0d0a09', maska: true },
+  krol:    { stal: '#4a4038', okucie: '#e08a24', tkanina: '#3b0d06', znak: '#ff9a2a', zbroja: 'plytowa', helm: 'garnczkowy', korona: true, tarcza: true, gruby: 1.1, plaszcz: [0.68, 1.16] },
 };
 
 function zbuduj(o, M) {
@@ -128,7 +135,7 @@ function zbuduj(o, M) {
     for (let i = 0; i < 4; i++) { const f = staw(tulow, `folda${i}`, 0, 0.075 - i * 0.043, 0); plyta(f, B([[-0.055, 0.166 + i * 0.012, 0.134 + i * 0.011], [0.004, 0.153 + i * 0.012, 0.121 + i * 0.011]]), M.stal, { f: gran, seg: 36 }); }
     for (const x of [-1, 1]) for (const [y, z] of [[0.18, 0.02], [0.3, 0.015]]) { dodaj(tulow, pudlo(0.012, 0.022, 0.11), M.skora, x * (0.165 + y * 0.12) * gr, y, z); dodaj(tulow, pudlo(0.014, 0.03, 0.02), M.okucie, x * (0.167 + y * 0.12) * gr, y, z + 0.03); }
   } else if (o.zbroja === 'kolcza') plyta(tulow, B([[-0.05, 0.158, 0.124], [0.1, 0.152, 0.12], [0.25, 0.186, 0.138], [0.38, 0.198, 0.134], [0.475, 0.178, 0.106]]), M.tkanina, { seg: 40, f: (a, y) => 1 + 0.018 * sin(a * 9 + y * 12) });
-  else if (o.zbroja === 'skorzana') { plyta(tulow, B([[-0.05, 0.16, 0.126], [0.1, 0.153, 0.122], [0.25, 0.187, 0.139], [0.38, 0.193, 0.134], [0.45, 0.165, 0.112]]), M.skora, { seg: 40 }); for (let i = 0; i < 6; i++) dodaj(tulow, pudlo(0.05, 0.007, 0.007), M.znak, 0, 0.1 + i * 0.055, 0.128 + i * 0.003, 0, 0, i % 2 ? 0.5 : -0.5); dodaj(tulow, new THREE.TorusGeometry(0.21, 0.014, 6, 40), M.skora, 0, 0.24, 0, 0.25, 0.1, 0.65).scale.z = 1.6; const k = staw(tulow, 'kolczan', -0.09, 0.3, -0.18); k.rotation.set(0.15, 0, 0.4); dodaj(k, walec(0.05, 0.04, 0.46), M.skora); for (let i = 0; i < 9; i++) { const x = (los() - 0.5) * 0.06, z = (los() - 0.5) * 0.06; dodaj(k, walec(0.004, 0.004, 0.2, 5), M.wlosy, x, 0.27, z); for (const q of [0, 2.1, 4.2]) dodaj(k, pudlo(0.002, 0.07, 0.024), M.oko, x, 0.32, z, 0, q); } }
+  else if (o.zbroja === 'skorzana') { plyta(tulow, B([[-0.05, 0.16, 0.126], [0.1, 0.153, 0.122], [0.25, 0.187, 0.139], [0.38, 0.193, 0.134], [0.45, 0.165, 0.112]]), M.skora, { seg: 40 }); for (let i = 0; i < 6; i++) dodaj(tulow, pudlo(0.05, 0.007, 0.007), M.znak, 0, 0.1 + i * 0.055, 0.128 + i * 0.003, 0, 0, i % 2 ? 0.5 : -0.5); dodaj(tulow, new THREE.TorusGeometry(0.21, 0.014, 6, 40), M.skora, 0, 0.24, 0, 0.25, 0.1, 0.65).scale.z = 1.6; if (!o.bezKolczana) { const k = staw(tulow, 'kolczan', -0.09, 0.3, -0.18); k.rotation.set(0.15, 0, 0.4); dodaj(k, walec(0.05, 0.04, 0.46), M.skora); for (let i = 0; i < 9; i++) { const x = (los() - 0.5) * 0.06, z = (los() - 0.5) * 0.06; dodaj(k, walec(0.004, 0.004, 0.2, 5), M.wlosy, x, 0.27, z); for (const q of [0, 2.1, 4.2]) dodaj(k, pudlo(0.002, 0.07, 0.024), M.oko, x, 0.32, z, 0, q); } } }
   else { for (const z of [-1, 1]) dodaj(tulow, new THREE.TorusGeometry(0.25, 0.018, 6, 40), M.skora, 0, 0.22, 0, 0.15 * z, 0, z * 0.68).scale.set(0.98, 1.05, 2.4); kosmyki(tulow, M.wlosy, 1700, (a, b) => { const k = a * 6.28, r = 0.13 + b * 0.13; return [V(sin(k) * r * gr * 1.15, 0.53 - b * 0.09, cos(k) * r * 0.75 * gr), V(sin(k) + los() * 0.5, 0.1 - b * 1.4, cos(k) + los() * 0.5)]; }, 0.07, 0.0035); }
   // Pas z klamrą, sakwą i sztyletem
   dodaj(tulow, skorupa(B([[-0.022, 0.172, 0.142], [0.022, 0.166, 0.136]]), { seg: 36 }), M.skora, 0, pl ? -0.055 : 0.02); dodaj(tulow, new THREE.TorusGeometry(0.022, 0.005, 6, 16), M.okucie, 0, pl ? -0.055 : 0.02, 0.153 * gr);
@@ -140,7 +147,7 @@ function zbuduj(o, M) {
     for (const x of [-1, 1]) { dodaj(gl, kula(0.0118), M.oko, x * 0.0275, 0.143, 0.0775); dodaj(gl, kula(0.0055, 12, 8), M.teczowka, x * 0.0272, 0.143, 0.085); dodaj(gl, kula(0.0028, 8, 6), M.czern, x * 0.0272, 0.143, 0.0886); for (const [y, h] of [[0.1495, 0.72], [0.1355, 0.6]]) dodaj(gl, kula(0.0142, 16, 10), M.cialo, x * 0.0275, y, 0.0768).scale.set(1.15, h, 1); dodaj(gl, kula(0.02), M.cialo, x * 0.077, 0.135, 0).scale.set(0.35, 1.2, 0.8); }
     kosmyki(gl, M.wlosy, 90, (a, b) => { const x = (a < 0.5 ? -1 : 1) * (0.012 + b * 0.034); return [V(x, 0.164 - abs(x) * 0.1, 0.099 - abs(x) * 0.35), V(x * 25, 0.25, 0.3)]; }, 0.014, 0.0016);
     if (o.helm === 'kaptur') kosmyki(gl, M.wlosy, 420, (a, b) => { const k = (a - 0.5) * 3.2, y = 0.19 + b * 0.05; return [V(sin(k) * 0.07, y, 0.008 + cos(k) * (0.096 - b * 0.03)), V(sin(k) * 1.4, -0.7 - los(), 0.45)]; }, 0.045, 0.003);
-    if (o.helm === 'nosal') kosmyki(gl, M.wlosy, 620, (a, b) => { const k = (a - 0.5) * 3, q = b * 0.075; return [V(sin(k) * (0.066 - q * 0.25), 0.088 - q, 0.012 + cos(k) * (0.082 - q * 0.2)), V(sin(k) * 0.35, -1, 0.35 * cos(k))]; }, 0.085, 0.0034); else kosmyki(gl, M.wlosy, 260, (a, b) => { const k = (a - 0.5) * 2.6; return [V(sin(k) * 0.063, 0.082 - b * 0.055, 0.012 + cos(k) * 0.08), V(sin(k), -1.4, cos(k))]; }, 0.013, 0.0014);
+    if (o.helm === 'nosal' || o.helm === 'brak') kosmyki(gl, M.wlosy, 620, (a, b) => { const k = (a - 0.5) * 3, q = b * 0.075; return [V(sin(k) * (0.066 - q * 0.25), 0.088 - q, 0.012 + cos(k) * (0.082 - q * 0.2)), V(sin(k) * 0.35, -1, 0.35 * cos(k))]; }, 0.085, 0.0034); else kosmyki(gl, M.wlosy, 260, (a, b) => { const k = (a - 0.5) * 2.6; return [V(sin(k) * 0.063, 0.082 - b * 0.055, 0.012 + cos(k) * 0.08), V(sin(k), -1.4, cos(k))]; }, 0.013, 0.0014);
   }
   if (o.helm === 'przylbica') {
     dodaj(gl, skorupa([[-0.14, 0.2, 0.17], [-0.07, 0.158, 0.142], [0.02, 0.104, 0.112], [0.08, 0.098, 0.108]], { seg: 36, f: (a, y) => 1 + 0.02 * sin(a * 13) * (y < 0 ? 1 : 0) }), M.kolczuga);
@@ -152,8 +159,11 @@ function zbuduj(o, M) {
   if (o.helm === 'garnczkowy') {
     const op = { seg: 48, p: 2.5, ...rd }; plyta(gl, [[-0.06, 0.106, 0.134, 0.004], [0.08, 0.114, 0.146, 0.004], [0.2, 0.11, 0.138], [0.275, 0.092, 0.112], [0.292, 0.05, 0.06], [0.295, 0.001, 0.001]], M.stal, op); dodaj(gl, skorupa([[-0.14, 0.19, 0.165], [-0.05, 0.115, 0.125], [0.02, 0.1, 0.11]]), M.kolczuga);
     dodaj(gl, skorupa([[-0.05, 0.111, 0.143, 0.004], [0.08, 0.119, 0.152, 0.004], [0.26, 0.103, 0.128]], { kat: [-0.09, 0.09], p: 2.5 }), M.okucie); dodaj(gl, skorupa([[0.166, 0.1155, 0.1465, 0.003], [0.182, 0.115, 0.1455, 0.003]], { kat: [-1.5, 1.5], p: 2.5 }), M.okucie);
-    for (const x of [-1, 1]) { const kk = x < 0 ? [-0.72, -0.14] : [0.14, 0.72]; dodaj(gl, skorupa([[0.143, 0.1165, 0.1475, 0.004], [0.16, 0.1165, 0.1472, 0.004]], { kat: kk, p: 2.5 }), M.czern); dodaj(gl, kula(0.0055, 8, 6), M.zar, x * 0.036, 0.1515, 0.15); for (let i = 0; i < 12; i++) dodaj(gl, kula(0.004, 6, 5), M.czern, x * (0.03 + (i % 3) * 0.018), 0.02 + floor(i / 3) * 0.024, 0.146 - (i % 3) * 0.004); for (let i = 0; i < 36; i++) { const u = i / 36; dodaj(gl, kula(0.022 * (1 - u * 0.92), 10, 8), M.stal, x * (0.105 + sin(u * 1.9) * 0.085), 0.215 + u * u * 0.17, -0.01); } }
+    for (const x of [-1, 1]) { const kk = x < 0 ? [-0.72, -0.14] : [0.14, 0.72]; dodaj(gl, skorupa([[0.143, 0.1165, 0.1475, 0.004], [0.16, 0.1165, 0.1472, 0.004]], { kat: kk, p: 2.5 }), M.czern); dodaj(gl, kula(0.0055, 8, 6), M.zar, x * 0.036, 0.1515, 0.15); for (let i = 0; i < 12; i++) dodaj(gl, kula(0.004, 6, 5), M.czern, x * (0.03 + (i % 3) * 0.018), 0.02 + floor(i / 3) * 0.024, 0.146 - (i % 3) * 0.004); if (o.rogi) for (let i = 0; i < 36; i++) { const u = i / 36; dodaj(gl, kula(0.022 * (1 - u * 0.92), 10, 8), M.stal, x * (0.105 + sin(u * 1.9) * 0.085), 0.215 + u * u * 0.17, -0.01); } }
   }
+  if (o.korona) for (let i = 0; i < 11; i++) { const a = (i / 11) * 6.28; dodaj(gl, pudlo(0.05, 0.05, 0.01), M.okucie, sin(a) * 0.112, 0.262, cos(a) * 0.138, 0, a); dodaj(gl, new THREE.ConeGeometry(0.02, 0.11, 4), M.okucie, sin(a) * 0.115, 0.335, cos(a) * 0.14, 0, a); dodaj(gl, kula(0.009, 8, 6), M.zar, sin(a) * 0.122, 0.268, cos(a) * 0.149); }
+  if (o.maska) dodaj(gl, skorupa([[0.02, 0.079, 0.09, 0.014], [0.11, 0.084, 0.108, 0.014], [0.128, 0.083, 0.108, 0.014]], { kat: [-1.3, 1.3], seg: 24, f: (a, y) => 1 + 0.2 * gs(a, 0, 0.16) * gs(y, 0.09, 0.05) }), M.czern);
+  if (o.helm === 'brak') { kosmyki(gl, M.wlosy, 900, (a, b) => { const k = 0.9 + a * 4.5, t = b * 1.5; return [V(sin(k) * 0.079 * sin(0.25 + t), 0.13 + cos(0.25 + t) * 0.12, cos(k) * 0.1 * sin(0.25 + t)), V(sin(k) * 0.6, 0.35 - b * 1.5, cos(k) * 0.6 - 0.3)]; }, 0.075, 0.0034); for (const [x, r] of [[-0.03, 0.2], [0.028, -0.15]]) dodaj(gl, pudlo(0.012, 0.13, 0.004), M.pioro, x, 0.14, 0.096, -0.12, 0, r); }
   if (o.helm === 'kapalin') { dodaj(gl, skorupa([[-0.14, 0.185, 0.155], [-0.05, 0.11, 0.115], [0.04, 0.09, 0.105, 0.004], [0.13, 0.088, 0.108], [0.22, 0.06, 0.075]], { kat: [0.72, 2 * PI - 0.72], seg: 36 }), M.kolczuga); plyta(gl, [[0.158, 0.188, 0.205], [0.182, 0.128, 0.145], [0.2, 0.104, 0.122], [0.25, 0.09, 0.105], [0.29, 0.05, 0.06], [0.302, 0.001, 0.001]], M.stal, { seg: 40, f: (a, y) => 1 + (y > 0.2 ? 0.04 * gs(a, 0, 0.1) : 0) }); for (let i = 0; i < 12; i++) dodaj(gl, kula(0.0055, 6, 5), M.okucie, sin(i * 0.5236) * 0.108, 0.2, cos(i * 0.5236) * 0.126); dodaj(gl, skorupa([[0.02, 0.084, 0.02, 0.02], [0.17, 0.087, 0.02, 0.02]], { kat: [1.2, 1.9] }), M.skora); }
   if (o.helm === 'kaptur') { dodaj(gl, skorupa([[-0.13, 0.205, 0.165], [-0.04, 0.12, 0.118], [0.05, 0.095, 0.108], [0.15, 0.1, 0.12, -0.006], [0.23, 0.082, 0.102, -0.014], [0.275, 0.03, 0.05, -0.04], [0.282, 0.002, 0.004, -0.05]], { kat: [0.62, 2 * PI - 0.62], seg: 40, f: (a, y) => 1 + 0.02 * sin(a * 8 + y * 40) }), M.tkanina); dodaj(gl, skorupa([[-0.14, 0.208, 0.168], [-0.05, 0.13, 0.126]], { f: (a) => 1 + 0.03 * sin(a * 9) }), M.tkanina); }
   if (o.helm === 'nosal') { plyta(gl, [[0.165, 0.09, 0.108], [0.22, 0.083, 0.1], [0.275, 0.048, 0.06, -0.008], [0.31, 0.002, 0.002, -0.012]], M.stal, { seg: 36, f: (a) => 1 + 0.05 * gs(a, 0, 0.09), ...rd }); dodaj(gl, pudlo(0.02, 0.085, 0.009), M.okucie, 0, 0.142, 0.121, -0.06); dodaj(gl, skorupa([[0.158, 0.093, 0.112], [0.182, 0.092, 0.11]]), M.okucie); kosmyki(gl, M.wlosy, 260, (a, b) => { const k = 1.5 + a * 3.3; return [V(sin(k) * 0.075, 0.15 - b * 0.1, cos(k) * 0.09), V(sin(k) * 0.3, -1, cos(k) * 0.3)]; }, 0.1, 0.004); }
@@ -176,7 +186,7 @@ function zbuduj(o, M) {
   if (o.tarcza) {
     const k = new THREE.Shape(); k.moveTo(-0.25, 0.3); k.quadraticCurveTo(0, 0.35, 0.25, 0.3); k.quadraticCurveTo(0.27, -0.12, 0, -0.44); k.quadraticCurveTo(-0.27, -0.12, -0.25, 0.3);
     const wyg = (d, sk) => { const q = new THREE.ExtrudeGeometry(k, { depth: d, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 24 }); q.scale(sk, sk, 1); const a = q.attributes.position; for (let i = 0; i < a.count; i++) a.setZ(i, a.getZ(i) - a.getX(i) ** 2 * 1.1); q.computeVertexNormals(); return q; };
-    const t = staw(g.getObjectByName('lokiecL'), 'tarcza', 0.115, -0.18, -0.06); t.quaternion.set(0.5, 0.5, 0.5, 0.5); dodaj(t, wyg(0.012, 1), M.stal); dodaj(t, wyg(0.005, 0.95), M.tkanina, 0, 0, 0.0155); dodaj(t, wyg(0.004, 0.95), M.skora, 0, 0, -0.009); dodaj(t, pudlo(0.055, 0.56, 0.006), M.znak, 0, -0.03, 0.028); for (const x of [-1, 1]) dodaj(t, pudlo(0.17, 0.055, 0.006), M.znak, x * 0.095, 0.1, 0.018, 0, x * 0.2); dodaj(t, kula(0.042), M.okucie, 0, 0.1, 0.024).scale.z = 0.55; for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28, x = sin(a) * 0.225, y = cos(a) > 0 ? cos(a) * 0.285 : cos(a) * 0.36; dodaj(t, kula(0.007, 6, 5), M.okucie, x * (y < -0.05 ? 1 + (y + 0.05) * 1.6 : 1), y, 0.018 - x * x); }
+    const t = staw(g.getObjectByName('lokiecL'), 'tarcza', 0.115, -0.18, -0.06); t.quaternion.set(0.5, 0.5, 0.5, 0.5); if (o.tarcza > 1) t.scale.setScalar(o.tarcza); dodaj(t, wyg(0.012, 1), M.stal); dodaj(t, wyg(0.005, 0.95), M.tkanina, 0, 0, 0.0155); dodaj(t, wyg(0.004, 0.95), M.skora, 0, 0, -0.009); dodaj(t, pudlo(0.055, 0.56, 0.006), M.znak, 0, -0.03, 0.028); for (const x of [-1, 1]) dodaj(t, pudlo(0.17, 0.055, 0.006), M.znak, x * 0.095, 0.1, 0.018, 0, x * 0.2); dodaj(t, kula(0.042), M.okucie, 0, 0.1, 0.024).scale.z = 0.55; for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28, x = sin(a) * 0.225, y = cos(a) > 0 ? cos(a) * 0.285 : cos(a) * 0.36; dodaj(t, kula(0.007, 6, 5), M.okucie, x * (y < -0.05 ? 1 + (y + 0.05) * 1.6 : 1), y, 0.018 - x * x); }
   }
   // Nogi
   for (const [n, z] of [['P', -1], ['L', 1]]) {
@@ -224,7 +234,7 @@ class Tkanina {
 const szablony = new Map(), STAWY = ['cialo', 'tulow', 'glowa', 'ramieP', 'ramieL', 'lokiecP', 'lokiecL', 'dlonP', 'dlonL', 'nogaP', 'nogaL', 'kolanoP', 'kolanoL', 'stopaP', 'stopaL', 'tarcza', 'przylbica', 'taszkaP', 'taszkaL', 'kolczan'];
 export function postac(scena, rodzaj, wys = 1.8) {
   const o = STROJE[rodzaj], krew = { value: 0 };
-  if (!szablony.has(rodzaj)) { const M = materialy(o, { value: 0 }); for (const k in M) M[k].name = k; szablony.set(rodzaj, zbuduj(o, M)); }
+  if (!szablony.has(rodzaj)) { const M = materialy(o, { value: 0 }); for (const k in M) M[k].name = k; M.cialo.userData.glowny = o.zbroja === 'naga'; szablony.set(rodzaj, zbuduj(o, M)); }
   const g = szablony.get(rodzaj).clone(true), M = materialy(o, krew); g.traverse((q) => { if (q.isMesh) q.material = M[q.material.name]; }); g.scale.setScalar(wys / 1.85);
   const p = { grupa: g, scena, krew, M, bron: null, typ: null, faza: los() * 6, chod: 0, czas: los() * 9, sprezyny: [], tkaniny: [], uciete: new Set(), gruby: o.gruby ?? 1, poz: V(), vx: 0, vz: 0, ax: 0, az: 0, ob: 0 };
   for (const n of STAWY) p[n] = g.getObjectByName(n) ?? null;
@@ -234,7 +244,7 @@ export function postac(scena, rodzaj, wys = 1.8) {
   p.usun = () => { g.removeFromParent(); for (const t of p.tkaniny) t.usun(); for (const k in M) M[k].dispose(); p.bron?.traverse((q) => { if (q.isMesh && q.material.userData.wlasny) q.material.dispose(); }); };
   scena.add(g); g.updateMatrixWorld(true); const gr = o.gruby ?? 1;
   if (o.zbroja !== 'naga') for (const z of [1, -1]) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.cialo, 0.25 * gr, 0.44, 4, 6, -0.03, z * (o.zbroja === 'plytowa' ? 0.175 : 0.158) * gr, 0.25)); else for (const z of [1, -1]) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.cialo, 0.3 * gr, 0.5, 4, 6, -0.01, z * 0.15 * gr, 0.2));
-  if (o.plaszcz) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.tulow, o.plaszcz[0] * 0.76 * gr, o.plaszcz[1], 9, 11, 0.47, -0.165 * gr, 0.75));
+  if (o.plaszcz) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.tulow, o.plaszcz[0] * 0.76 * gr, o.plaszcz[1], 9, 11, 0.47, -0.19 * gr, 0.75));
   return p;
 }
 export function trzymaj(p, typ) {
@@ -266,24 +276,30 @@ export function animuj(p, a, dt) {
   if (p.tarcza && p.typ !== 'luk') { c.rLy = -0.85; c.rLx = -0.3 - s * 0.12 * k + odd * 0.015; c.lL = -1.3; }
   if (bez || p.typ === 'piesc') { c.rPx = -0.55 + s * 0.4 * k; c.lP = -1.6; }
   if (p.uciete.has('lokiecP')) { c.rPx = -0.2 + sin(p.czas * 14) * 0.12; c.rLx = -1; c.rLy = -0.7; c.lL = -1.3; c.tx = 0.3; } if (p.uciete.has('lokiecL')) { c.rLx = -0.3 + sin(p.czas * 14) * 0.12; c.tx = 0.2; }
+  const poziom = p.typ === 'wlocznia'; if (poziom) { c.rPx = -0.15 + s * 0.2 * k; c.lP = -1.35; }
   let przed = 0, po = 0; if (a.rodzaj) { przed = gladko(a.t); po = a.t > 1 ? gladko((a.t - 1) * 1.15) : 0; }
   if (a.rodzaj === 'cios') {
     const cios = gladko((a.t - 0.55) / 0.6);
-    if (p.typ === 'maczuga') { c.rPx = lerp(lerp(c.rPx, -3, przed), -0.7, cios); c.lP = lerp(-1.1, -0.15, cios); c.tx = lerp(-0.22 * przed, 0.55, cios); c.ty = lerp(0.35, -0.3, cios); c.dP = lerp(0.2, 1.1, cios); }
-    else if (p.typ === 'miecz') { const z = a.seria % 2 ? 1 : -1; c.ty = z * lerp(-1.05 * przed, 1, cios); c.rPx = lerp(-1.65, -1.35, cios); c.rPy = z * lerp(-0.75, 0.7, cios); c.lP = lerp(-1, -0.12, cios); c.dP = 1.35; c.tx = 0.24 * cios; c.tz = z * -0.1 * cios; }
+    if (poziom) { c.rPx = lerp(lerp(c.rPx, 0.55, przed), -1.35, cios); c.lP = lerp(-1.95, -0.12, cios); c.ty = lerp(-0.6 * przed, 0.55, cios); c.tx = lerp(0, 0.32, cios); }
+    else if (p.typ === 'maczuga' || (p.typ === 'topor' && (a.mocny || a.seria % 2)) || (p.typ === 'miecz' && a.mocny)) { c.rPx = lerp(lerp(c.rPx, -3, przed), -0.7, cios); c.lP = lerp(-1.1, -0.15, cios); c.tx = lerp(-0.22 * przed, 0.55, cios); c.ty = lerp(0.35, -0.3, cios); c.dP = lerp(0.2, 1.1, cios); }
+    else if (p.typ === 'miecz' || p.typ === 'topor') { const z = a.seria % 2 ? 1 : -1; c.ty = z * lerp(-1.05 * przed, 1, cios); c.rPx = lerp(-1.65, -1.35, cios); c.rPy = z * lerp(-0.75, 0.7, cios); c.lP = lerp(-1, -0.12, cios); c.dP = 1.35; c.tx = 0.24 * cios; c.tz = z * -0.1 * cios; }
     else { c.ty = lerp(-0.55 * przed, 0.65, cios); c.rPx = lerp(-0.7, -1.55, cios); c.lP = lerp(-2.1, -0.1, cios); c.tx = 0.2 * cios; if (p.uciete.has('lokiecP')) { c.ty *= -1; c.rLx = lerp(-0.7, -1.5, cios); c.lL = lerp(-2, -0.1, cios); } }
     for (const q of ['tx', 'ty', 'tz', 'rPy']) c[q] *= 1 - po; c.rPx = lerp(c.rPx, -0.32, po); c.lP = lerp(c.lP, -0.95, po); c.dP = lerp(c.dP, 0.25, po);
   }
+  if (a.rodzaj === 'blok') { c.rLx = -0.95; c.rLy = -0.72; c.rLz = 0.05; c.lL = -1.15; c.tx = 0.16; c.ty = -0.12; c.rPx = 0.1; c.lP = -1.5; c.gx = 0.02; if (!p.tarcza) { c.rPx = -1.25; c.rPy = 0.5; c.lP = -1.1; c.dP = 0.4; } }
+  if (a.rodzaj === 'kop') { const q = gladko(a.t) * (1 - po); c.tx = -0.3 * q; c.rPz = -0.5; c.rLz = 0.4; }
   if (a.rodzaj === 'rzut') { const r = gladko((a.t - 0.4) / 0.6); c.rPx = lerp(lerp(lerp(c.rPx, -3.1, przed), -1.1, r), -0.35, po); c.lP = lerp(-1.6, -0.2, r); c.ty = lerp(-0.7, 0.65, r) * (1 - po); c.tx = 0.35 * r * (1 - po); }
   if (a.rodzaj === 'luk') { const q = a.pochyl ?? 0; c.rLx = -PI / 2 - q; c.lL = -0.03; c.rLy = -0.15; c.ty = -0.35; c.rPx = -1.5 - q; c.rPy = 0.65 - a.t * 0.45; c.lP = -0.7 - a.t * 1.6; }
   if (a.rodzaj === 'ogluszony') { c.tx = -0.38; c.tz = 0.15; c.rPx = 0.4; c.rLx = 0.3; c.rPz = -0.7; c.rLz = 0.7; c.gx = -0.35; }
   if (a.rodzaj === 'trup') { c.tx = -0.12; c.tz = 0.12; c.rPx = -0.25; c.rPz = -1.15; c.rLx = 0.1; c.rLz = 0.95; c.lP = -0.5; c.lL = -0.35; c.gx = -0.3; c.dP = 0; }
+  if (poziom && a.rodzaj !== 'rzut' && a.rodzaj !== 'trup') c.dP = -(c.rPx + c.lP) - c.tx - 0.12;
   const w = min(1, dt * (a.rodzaj ? 26 : 13)), u = (o, os, v) => { o.rotation[os] = lerp(o.rotation[os], v, w); }, tyPrzed = p.tulow.rotation.y;
   u(p.tulow, 'x', c.tx + odd * 0.012); u(p.tulow, 'y', c.ty); u(p.tulow, 'z', c.tz); u(p.ramieP, 'x', c.rPx); u(p.ramieP, 'z', c.rPz); u(p.ramieP, 'y', c.rPy); u(p.lokiecP, 'x', c.lP); u(p.ramieL, 'x', c.rLx); u(p.ramieL, 'z', c.rLz); u(p.ramieL, 'y', c.rLy); u(p.lokiecL, 'x', c.lL); u(p.dlonP, 'x', c.dP); u(p.glowa, 'y', -c.ty * 0.75); u(p.glowa, 'x', c.gx - c.tx * 0.5);
   const st = a.rodzaj === 'cios' ? 0.22 * (1 - k) : 0, trup = a.rodzaj === 'trup';
   p.nogaP.rotation.set(trup ? -0.35 : -s * 0.72 * k * wst + st + 0.03, 0, trup ? -0.25 : -0.05); p.nogaL.rotation.set(trup ? 0.05 : s * 0.72 * k * wst - st - 0.06, 0, trup ? 0.2 : 0.05);
   p.kolanoP.rotation.x = trup ? 0.7 : max(0, cos(p.faza) * wst) * 1.15 * k + 0.08; p.kolanoL.rotation.x = trup ? 0.2 : max(0, -cos(p.faza) * wst) * 1.15 * k + 0.12; for (const n of ['P', 'L']) p['stopa' + n].rotation.x = trup ? 0.6 : -(p['noga' + n].rotation.x + p['kolano' + n].rotation.x) * 0.7;
-  p.cialo.position.y = 0.95 - abs(s) * 0.045 * k - (a.rodzaj === 'cios' ? 0.03 : 0) + odd * 0.003;
+  if (a.rodzaj === 'kop') { const q = gladko(a.t / 0.6) * (1 - po), v = gladko((a.t - 0.45) / 0.5); p.nogaP.rotation.x = -1.45 * q; p.kolanoP.rotation.x = lerp(1.5, 0.1, v) * q; p.stopaP.rotation.x = -0.3; }
+  p.cialo.position.y = 0.95 - (a.rodzaj === 'blok' ? 0.05 : 0) - abs(s) * 0.045 * k - (a.rodzaj === 'cios' ? 0.03 : 0) + odd * 0.003;
   if (a.rodzaj === 'unik') { p.cialo.rotation.x = a.t * PI * 2; p.cialo.position.y = 0.58; p.nogaP.rotation.x = p.nogaL.rotation.x = -1.7; p.kolanoP.rotation.x = p.kolanoL.rotation.x = 1.9; } else p.cialo.rotation.x = 0;
   if (p.typ === 'luk' && p.bron) { const n = a.rodzaj === 'luk' ? a.t : 0, z = -0.13 - n * 0.42, g = p.bron.userData; g.cieciwa.geometry.attributes.position.setZ(1, z); g.cieciwa.geometry.attributes.position.needsUpdate = true; g.strzala.visible = n > 0; g.strzala.position.z = z + 0.12; }
 

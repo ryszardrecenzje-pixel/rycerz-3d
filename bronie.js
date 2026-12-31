@@ -48,6 +48,19 @@ export function modelBroni(typ) {
     const gl = grupa(g, 0, 0, 0.68); dodaj(gl, kula(0.1), ZELAZO);
     for (let i = 0; i < 14; i++) { const v = new THREE.Vector3().setFromSphericalCoords(0.12, Math.acos(1 - (2 * (i + 0.5)) / 14), i * 2.4), c = dodaj(gl, new THREE.ConeGeometry(0.022, 0.085, 6), STAL, v.x, v.y, v.z); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); }
   }
+  if (typ === 'wlocznia') {
+    dodaj(g, walec(0.017, 0.019, 2.1, 10), DREWNO, 0, 0, 0.35, PI / 2); dodaj(g, walec(0.022, 0.022, 0.26), SKORA, 0, 0, 0, PI / 2); dodaj(g, walec(0.028, 0.02, 0.16), ZELAZO, 0, 0, 1.42, PI / 2); dodaj(g, new THREE.ConeGeometry(0.02, 0.1, 8), ZELAZO, 0, 0, -0.74, -PI / 2);
+    const k = new THREE.Shape(); k.moveTo(-0.016, 0); k.quadraticCurveTo(-0.075, 0.1, 0, 0.36); k.quadraticCurveTo(0.075, 0.1, 0.016, 0); const o = new THREE.ExtrudeGeometry(k, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.009, bevelSize: 0.005, bevelSegments: 1 }); o.rotateX(PI / 2); dodaj(g, o, STAL, 0, 0, 1.47);
+  }
+  if (typ === 'topor') {
+    dodaj(g, walec(0.022, 0.024, 1.15, 10), DREWNO, 0, 0, 0.36, PI / 2); dodaj(g, walec(0.027, 0.027, 0.3), SKORA, 0, 0, 0, PI / 2); dodaj(g, kula(0.032), ZELAZO, 0, 0, -0.22); dodaj(g, pudlo(0.05, 0.07, 0.15), ZELAZO, 0, 0, 0.8);
+    const k = new THREE.Shape(); k.moveTo(0, -0.05); k.quadraticCurveTo(0.12, -0.06, 0.24, -0.2); k.quadraticCurveTo(0.33, 0, 0.24, 0.2); k.quadraticCurveTo(0.12, 0.06, 0, 0.05); const o = new THREE.ExtrudeGeometry(k, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 14 }); o.rotateY(PI / 2); o.rotateX(PI / 2); o.rotateY(0); o.rotateZ(-PI / 2); 
+    const q = new THREE.Mesh(o, STAL); q.castShadow = true; const h = grupa(g, 0, -0.02, 0.8); o.computeBoundingBox(); h.add(q); g.userData.ostrze = h; dodaj(g, new THREE.ConeGeometry(0.03, 0.15, 6), STAL, 0, 0.1, 0.8);
+  }
+  if (typ === 'beczka') {
+    const w = tok([[0, 0], [0.33, 0], [0.4, 0.25], [0.42, 0.5], [0.4, 0.75], [0.33, 1], [0.3, 0.97], [0, 0.97]], 24); dodaj(g, w, DREWNO); for (const [y, r] of [[0.14, 0.372], [0.36, 0.415], [0.64, 0.415], [0.86, 0.372]]) dodaj(g, new THREE.TorusGeometry(r, 0.018, 6, 28), ZELAZO, 0, y, 0, PI / 2);
+    dodaj(g, new THREE.CylinderGeometry(0.424, 0.424, 0.2, 24, 1, true), st({ color: '#8f1a10', roughness: 0.7 }), 0, 0.5); dodaj(g, walec(0.012, 0.012, 0.22, 6), SKORA, 0.08, 1.05, 0, 0, 0, -0.5);
+  }
   if (typ === 'luk') {
     const kr = new THREE.CatmullRomCurve3([[0, 0.68, -0.13], [0, 0.6, -0.12], [0, 0.32, 0.03], [0, 0, 0.06], [0, -0.32, 0.03], [0, -0.6, -0.12], [0, -0.68, -0.13]].map((p) => new THREE.Vector3(...p)));
     dodaj(g, new THREE.TubeGeometry(kr, 28, 0.017, 7), DREWNO); dodaj(g, walec(0.025, 0.025, 0.14), SKORA, 0, 0, 0.055);
