@@ -17,4 +17,5 @@ Graj: https://ryszardrecenzje-pixel.github.io/rycerz-3d/
 - `postac.js`: postacie, fizyka pancerza i tkanin, odcinanie
 - `ruch.js`: krzywe ciosów, stawianie stóp, ragdoll, smuga za ostrzem
 - `arena.js`, `bronie.js`, `czastki.js`, `dzwiek.js`: arena, broń, cząstki, dźwięk
+- `skany.js`, `skany/`: skany materiałów i nieba z [Poly Haven](https://polyhaven.com) (CC0): medieval_blocks_02, dry_ground_01, medieval_wood, rusty_metal_02, brown_leather, kloofendal_48d_partly_cloudy_puresky
 - `vendor/`: Three.js (licencja MIT)

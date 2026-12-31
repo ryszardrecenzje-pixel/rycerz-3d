@@ -1,5 +1,6 @@
 // Grafika: materiały pieczone na karcie, niebo i pogoda, obraz HDR z bloomem, cieniowaniem kontaktowym i smugami słońca.
 import * as THREE from 'three';
+import { gdySkan } from './skany.js';
 const SZUM = `
   float los2(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float szum(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(los2(i), los2(i+vec2(1,0)), f.x), mix(los2(i+vec2(0,1)), los2(i+vec2(1,1)), f.x), f.y); }
@@ -40,13 +41,16 @@ export function upiecz(rysownik, nazwa, n = 2048, sila = 3) {
   new Przebieg(`${wspolne} void main(){ float x = w(fract(u + vec2(e, 0.))) - w(fract(u - vec2(e, 0.))), y = w(fract(u + vec2(0., e))) - w(fract(u - vec2(0., e))); vec3 q = normalize(vec3(-x * sila * 24., -y * sila * 24., 1.)); gl_FragColor = vec4(q * .5 + .5, 1.); }`, un()).rysuj(rysownik, cele[1]);
   new Przebieg(`${wspolne} void main(){ float h = w(u); gl_FragColor = vec4(1., k(u, h).a * (.86 + .28 * szumO(u * 60., 60.)), 0., 1.); }`, un()).rysuj(rysownik, cele[2]);
   rysownik.setRenderTarget(null);
-  return { k: cele[0].texture, n: cele[1].texture, s: cele[2].texture };
+  return { k: cele[0].texture, n: cele[1].texture, s: cele[2].texture, zwolnij: () => cele.forEach((c) => c.dispose()) };
 }
 export const MOKRO = { value: 0 };
 // Powtarzanie i rozmaitość: skala UV w shaderze, plamy w skali świata, a w deszczu mokre kałuże.
 export function material(t, px, py, o = {}) {
-  const { grunt, ...reszta } = o, m = new THREE.MeshStandardMaterial({ map: t.k, normalMap: t.n, roughnessMap: t.s, ...reszta }), skala = { value: new THREE.Vector2(px, py) };
+  const { grunt, skan, barwa = [1, 1, 1], ...reszta } = o, kol = { value: new THREE.Vector3(1, 1, 1) }, wzor = { pK: { value: t.k }, pN: { value: t.n } }, m = new THREE.MeshStandardMaterial({ map: t.k, normalMap: t.n, roughnessMap: t.s, ...reszta }), skala = { value: new THREE.Vector2(px, py) };
+  // Skan zastępuje wzór; na gruncie wzór piasku zostaje i przysypuje spękaną ziemię.
+  if (skan) gdySkan(skan, (q) => { m.map = q.kolor; m.normalMap = q.normalne; m.roughnessMap = q.arm; kol.value.set(...barwa); });
   m.onBeforeCompile = (s) => {
+    s.uniforms.barwa = kol; if (grunt) Object.assign(s.uniforms, wzor);
     s.uniforms.skala = skala; s.uniforms.mokro = MOKRO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 skala; varying vec3 vSw;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv *= skala; vNormalMapUv *= skala; vRoughnessMapUv *= skala;').replace('#include <project_vertex>', `#include <project_vertex>
       vec4 sw4 = vec4(transformed, 1.);
@@ -54,13 +58,14 @@ export function material(t, px, py, o = {}) {
         sw4 = instanceMatrix * sw4;
       #endif
       vSw = (modelMatrix * sw4).xyz;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float mokro; varying vec3 vSw; float kaluza; ${SZUM}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float mokro; uniform vec3 barwa; varying vec3 vSw; float kaluza, nawiane; ${grunt ? 'uniform sampler2D pK, pN;' : ''} ${SZUM}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        ${grunt ? `vec4 drugi = texture2D(map, mat2(.8,.6,-.6,.8) * vMapUv * .37 + .31); diffuseColor.rgb = mix(diffuseColor.rgb, drugi.rgb, smoothstep(.35, .65, szum(vSw.xz * .35)) * .7);
-        float rr = length(vSw.xz), udep = fbm3(vSw.xz * .28 + 3.); diffuseColor.rgb *= mix(.72, 1.18, udep) * mix(1., .62, smoothstep(17., 22., rr)); kaluza = mokro * smoothstep(.5, .6, fbm3(vSw.xz * .22 + 7.));` : `diffuseColor.rgb *= .72 + .64 * fbm3(vec2(vSw.x + vSw.z, vSw.y) * .45); diffuseColor.rgb *= mix(.6, 1., smoothstep(-.1, 1.1, vSw.y)); kaluza = 0.;`}
+        diffuseColor.rgb *= barwa;
+        ${grunt ? `vec4 drugi = texture2D(map, mat2(.8,.6,-.6,.8) * vMapUv * .37 + .31); diffuseColor.rgb = mix(diffuseColor.rgb, drugi.rgb * barwa, smoothstep(.35, .65, szum(vSw.xz * .35)) * .35); nawiane = smoothstep(.36, .58, fbm3(vSw.xz * .33 + 11.) + (szum(vSw.xz * 6.) - .5) * .12) * .8 + .2; diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(pK, vMapUv).rgb, nawiane);
+        float rr = length(vSw.xz), udep = fbm3(vSw.xz * .28 + 3.); diffuseColor.rgb *= mix(.72, 1.18, udep) * mix(1., .62, smoothstep(17., 22., rr)); kaluza = 0.; if (mokro > .01) kaluza = mokro * smoothstep(.5, .6, fbm3(vSw.xz * .22 + 7.));` : `diffuseColor.rgb *= .72 + .64 * fbm3(vec2(vSw.x + vSw.z, vSw.y) * .45); diffuseColor.rgb *= mix(.6, 1., smoothstep(-.1, 1.1, vSw.y)); kaluza = 0.;`}
         diffuseColor.rgb *= 1. - mokro * .38 - kaluza * .25;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor * (1. - mokro * .42), .04, kaluza);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (kaluza > 0.) normal = normalize(mix(normal, normalize(vNormal), kaluza * .96));');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\ndiffuseColor.rgb *= mix(1., texelRoughness.r, .85); roughnessFactor = mix(roughnessFactor * (1. - mokro * .42), .04, kaluza);')
+      .replace('#include <normal_fragment_maps>', (grunt ? THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN = mix(mapN, texture2D(pN, vNormalMapUv).xyz * 2. - 1., nawiane); mapN.xy *= normalScale;') : '#include <normal_fragment_maps>') + '\nif (kaluza > 0.) normal = normalize(mix(normal, normalize(vNormal), kaluza * .96));');
   };
   m.customProgramCacheKey = () => (grunt ? 'grunt' : 'mur'); return m;
 }
@@ -76,15 +81,21 @@ export const POGODY = {
 export class Niebo {
   constructor(rysownik, scena) {
     this.rysownik = rysownik; this.scena = scena; this.pmrem = new THREE.PMREMGenerator(rysownik); this.stan = {}; for (const [k, v] of Object.entries(POGODY.zachod)) this.stan[k] = v.isColor ? v.clone() : Array.isArray(v) ? [...v] : v;
-    const u = (this.u = { czas: { value: 0 }, odbicie: { value: 0 }, blysk: { value: 0 }, slonce: { value: new THREE.Vector3() }, tarcza: { value: K('#fff') } }); for (const k of ['zenit', 'horyzont', 'chmury', 'cien']) u[k] = { value: this.stan[k] }; for (const k of ['pokrycie', 'gwiazdy', 'moc']) u[k] = { value: 0 };
+    const u = (this.u = { czas: { value: 0 }, odbicie: { value: 0 }, blysk: { value: 0 }, slonce: { value: new THREE.Vector3() }, tarcza: { value: K('#fff') }, foto: { value: null }, maFoto: { value: 0 } }); gdySkan('niebo', (q) => { u.foto.value = q.kolor; u.maFoto.value = 1; this.odbicia(); }); for (const k of ['zenit', 'horyzont', 'chmury', 'cien']) u[k] = { value: this.stan[k] }; for (const k of ['pokrycie', 'gwiazdy', 'moc']) u[k] = { value: 0 };
     this.kopula = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: u, vertexShader: 'varying vec3 k; void main(){ k = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `precision highp float; varying vec3 k; uniform vec3 slonce, tarcza, zenit, horyzont, chmury, cien; uniform float czas, odbicie, pokrycie, gwiazdy, moc, blysk; ${SZUM}
+      fragmentShader: `precision highp float; varying vec3 k; uniform vec3 slonce, tarcza, zenit, horyzont, chmury, cien; uniform float czas, odbicie, pokrycie, gwiazdy, moc, blysk, maFoto; uniform sampler2D foto; ${SZUM}
       void main(){ vec3 d = normalize(k); float h = max(d.y, 0.), o = max(dot(d, slonce), 0.);
         vec3 c = mix(horyzont, zenit, pow(smoothstep(0., .62, h), .62)); c += tarcza * (pow(o, 7.) * .22 + pow(o, 60.) * .5) * min(moc * .3, 1.2);
         if (gwiazdy > .01) { vec2 g = vec2(atan(d.x, d.z) * 90., d.y * 130.); float g1 = los2(floor(g)); vec2 gf = fract(g) - .5; c += gwiazdy * step(.985, g1) * smoothstep(.22, 0., length(gf)) * (.6 + .6 * sin(czas * 3. + g1 * 900.)) * vec3(1.1,1.2,1.5) * smoothstep(.05, .3, h); }
         c += tarcza * smoothstep(.99955, .9998, o) * (gwiazdy > .5 ? 3.5 : 26.) * (1. - pokrycie * .9);
-        vec2 p = d.xz / (h + .14) * 1.15 + czas * vec2(.006, .003); vec2 q = vec2(fbm(p * 1.3), fbm(p * 1.3 + 5.2)); float g = fbm(p + q * 1.15), g2 = fbm(p + q * 1.15 + slonce.xz * .16);
+        vec2 p = d.xz / (h + .14) * 1.15 + czas * vec2(.006, .003); float wf = maFoto * (1. - smoothstep(.6, .8, pokrycie)), g, g2;
+        // Przy chmurach ze zdjęcia wystarczy drobny szum na brzegach, pełny wzór jest drogi.
+        if (wf > .99) { g = fbm3(p * 3.); g2 = g; } else { vec2 q = vec2(fbm(p * 1.3), fbm(p * 1.3 + 5.2)); g = fbm(p + q * 1.15); g2 = fbm(p + q * 1.15 + slonce.xz * .16); }
         float m = smoothstep(1. - pokrycie - .12, 1. - pokrycie + .22, g) * smoothstep(.0, .12, h), sw = clamp(.55 + (g - g2) * 4.2, 0., 1.);
+        // Kształt i cieniowanie chmur ze zdjęcia, obróconego tak, żeby jego słońce było tam, gdzie słońce w grze.
+        if (wf > .01) { float el = asin(clamp(d.y, 0., 1.)), es = asin(clamp(slonce.y, .05, .99)), e2 = el < es ? el / es * .8378 : .8378 + (el - es) / (1.5708 - es) * .733;
+          vec3 z = texture2D(foto, vec2(fract((atan(d.x, d.z) - atan(slonce.x, slonce.z)) / 6.28318 + .5947 + czas * .0002), e2 / 1.5708)).rgb; z = pow(z, vec3(2.2)); float jas = dot(z, vec3(.33));
+          float mf = smoothstep(.42, .86, z.r / max(z.b, .001) + (g - .5) * .3) * smoothstep(.0, .14, h); m = mix(m, mf, wf); sw = mix(sw, clamp(smoothstep(.25, .95, jas) + (g - g2) * 1.2, 0., 1.), wf); }
         c = mix(c, mix(cien, chmury * (1. + pow(o, 6.) * 1.4), sw) + blysk * vec3(.9,1.,1.3), m * .93);
         c += blysk * vec3(.25,.3,.42);
         if (odbicie > .5) c = mix(vec3(.05,.04,.032) + horyzont * .1 + vec3(.9,.36,.09) * .5 * pow(max(0., sin(atan(d.x, d.z) * 3. + 1.)), 40.) * step(abs(d.y - .12), .08), c, smoothstep(.18, .34, d.y));

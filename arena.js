@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ARENA, FILARY, BRAMY } from './dane.js';
 import { los, st, tekstura, dodaj, grupa, walec, kula, pudlo, ZELAZO, CZERN } from './bronie.js';
 import { upiecz, material, SZUM_GLSL } from './grafika.js';
+import { gdySkan } from './skany.js';
 import { scalGeo } from './postac.js';
 const { PI, sin, cos, floor, hypot } = Math, CZAS = { value: 0 }, ZAPAL = { value: 0 }, OGNIE = { value: 1 };
 const macierz = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
@@ -13,7 +14,7 @@ const obrec = (r, h, n = 128) => new THREE.CylinderGeometry(r, r, h, n, 1, true)
 
 export function zbudujArene(scena, rysownik) {
   const T = Object.fromEntries([['piasek', 2.1], ['mur', 1.6], ['drewno', 1.1], ['dachowka', 1.5]].map(([n, q]) => [n, upiecz(rysownik, n, 2048, q)])), ruchome = { swiatla: [] };
-  const D = THREE.DoubleSide, piasek = material(T.piasek, 11, 11, { grunt: true }), mur = (x, y, o) => material(T.mur, x, y, o), murB = mur(1, 1), deski = material(T.drewno, 1, 1), dach = material(T.dachowka, 14, 2, { side: D });
+  const D = THREE.DoubleSide, piasek = material(T.piasek, 11, 11, { grunt: true, skan: 'piasek', barwa: [1.35, 1.12, 0.86] }), mur = (x, y, o) => material(T.mur, x, y, { skan: 'mur', barwa: [1.3, 1.38, 1.45], ...o }), murB = mur(1, 1), deski = material(T.drewno, 1, 1, { skan: 'drewno', barwa: [0.95, 0.74, 0.55] }), dach = material(T.dachowka, 14, 2, { side: D });
   const bezCienia = (m) => { m.castShadow = false; return m; };
   bezCienia(dodaj(scena, new THREE.CircleGeometry(ARENA + 0.6, 96), piasek, 0, 0, 0, -PI / 2));
   bezCienia(dodaj(scena, new THREE.RingGeometry(40, 900, 64, 1), st({ color: '#4d5a30', roughness: 1 }), 0, -0.4, 0, -PI / 2));
@@ -35,8 +36,9 @@ export function zbudujArene(scena, rysownik) {
   wiele(scena, kol, murB, Array.from({ length: 64 }, (_, i) => { const k = (i / 64) * PI * 2; return macierz(sin(k) * rA, yA, cos(k) * rA, k); }), false); wiele(scena, blok(3.62, 0.7, 0.75), murB, Array.from({ length: 64 }, (_, i) => { const k = ((i + 0.5) / 64) * PI * 2; return macierz(sin(k) * rA, yA + 4.15, cos(k) * rA, k); }), false);
   bezCienia(dodaj(scena, new THREE.CylinderGeometry(rA + 4.2, rA - 0.9, 2.5, 96, 1, true), dach, 0, yA + 5.6));
   // Filary z pochodniami
-  const OG = []; const filar = scalGeo([{ g: walec(0.84, 0.9, 5.2, 28), m: macierz(0, 2.9, 0) }, { g: walec(1.02, 1.12, 0.34, 28), m: macierz(0, 0.17, 0) }, { g: walec(0.92, 1.02, 0.22, 28), m: macierz(0, 0.45, 0) }, { g: walec(1.05, 0.86, 0.3, 28), m: macierz(0, 5.4, 0) }, { g: blok(2.15, 0.3, 2.15), m: macierz(0, 5.68, 0) }]);
-  wiele(scena, filar, mur(3, 2.6), FILARY.map((f) => macierz(f.x, 0, f.z, los() * 3)));
+  const OG = []; const wm = (a, b, h) => { const g = walec(a, b, h, 28), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 3, u.getY(i) * h * 0.5); return g; }; // kamień w stałej skali
+  const filar = scalGeo([{ g: wm(0.84, 0.9, 5.2), m: macierz(0, 2.9, 0) }, { g: wm(1.02, 1.12, 0.34), m: macierz(0, 0.17, 0) }, { g: wm(0.92, 1.02, 0.22), m: macierz(0, 0.45, 0) }, { g: wm(1.05, 0.86, 0.3), m: macierz(0, 5.4, 0) }, { g: blok(2.15, 0.3, 2.15), m: macierz(0, 5.68, 0) }]);
+  wiele(scena, filar, murB, FILARY.map((f) => macierz(f.x, 0, f.z, los() * 3)));
   for (const f of FILARY) { const d = hypot(f.x, f.z), n = [-f.x / d, -f.z / d], x = f.x + n[0] * 1.12, q = f.z + n[1] * 1.12, g = grupa(scena, x, 2.6, q); dodaj(g, walec(0.045, 0.03, 0.75), deski); dodaj(g, walec(0.1, 0.05, 0.16), ZELAZO, 0, 0.38); dodaj(g, new THREE.TorusGeometry(0.09, 0.014, 6, 14), ZELAZO, 0, 0.42, 0, PI / 2); OG.push([x, 3.02, q, 0.85]); swiatlo(scena, ruchome, x + n[0] * 0.2, 3.3, q + n[1] * 0.2, 26, 13); for (let i = 0; i < 2; i++) dodaj(scena, kula(0.1 + los() * 0.14, 7, 5), murB, f.x + (los() - 0.5) * 2.8, 0.04, f.z + (los() - 0.5) * 2.8); }
   // Bramy: wieże, krata, kosze z ogniem
   const stozek = material(T.dachowka, 5, 3);
@@ -65,6 +67,7 @@ export function zbudujArene(scena, rysownik) {
 
   scalNieruchome(scena);
   ruchome.krok = (t, zapal, moc) => { CZAS.value = t; ZAPAL.value += (zapal - ZAPAL.value) * 0.06; OGNIE.value = moc; for (const [l, f, i] of ruchome.swiatla) l.intensity = i * moc * (0.9 + sin(t * 11 + f) * 0.09 + sin(t * 23 + f * 2) * 0.07 + sin(t * 5 + f) * 0.06); };
+  for (const n of ['mur', 'drewno']) gdySkan(n, () => T[n].zwolnij()); // po podmianie wzór tylko zajmuje pamięć karty
   ruchome.deski = deski; return ruchome;
 }
 // Nieruchome siatki o tym samym materiale stają się jedną: mniej pracy dla procesora i karty.

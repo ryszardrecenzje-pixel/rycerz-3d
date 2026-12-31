@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { modelBroni } from './bronie.js';
 import { MOKRO } from './grafika.js';
+import { gdySkan } from './skany.js';
 import { poza, stawiajStopy, krokRagdolla } from './ruch.js';
 const { PI, sin, cos, min, max, abs, floor, exp, sqrt } = Math;
 const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(777);
@@ -52,6 +53,9 @@ function materialy(o, krew) {
     tkanina: new THREE.MeshPhysicalMaterial({ side: D, color: o.tkanina, bumpMap: T.splot, bumpScale: 0.9, roughness: 0.94, sheen: 0.7, sheenRoughness: 0.5, sheenColor: new THREE.Color(o.tkanina).lerp(new THREE.Color('#fff'), 0.35) }), znak: PBR({ color: o.znak, roughness: 0.85 }), skora: PBR({ color: o.skora ?? '#4a2d1a', bumpMap: T.skora, bumpScale: 1.6, roughness: 0.68 }),
     cialo: PBR({ vertexColors: true, bumpMap: T.cera, bumpScale: 0.35, roughness: 0.62 }), wlosy: PBR({ color: o.wlosy ?? '#2e1c10', roughness: 0.85 }), czern: PBR({ color: '#050505', roughness: 1 }), pioro: PBR({ color: o.pioro ?? '#8c1518', roughness: 0.95 }), teczowka: PBR({ color: '#3d2a18', roughness: 0.1 }), oko: PBR({ color: '#c9c1b2', roughness: 0.15 }), zar: PBR({ color: '#ff2a10', emissive: '#ff2a10', emissiveIntensity: 2.5 }),
   };
+  // Zbiry noszą zardzewiałe żelazo ze skanu, rycerze czystą stal; skóra ma prawdziwe zmarszczki.
+  if (o.matowa) gdySkan('metal', (q) => { m.stal.color.lerp(new THREE.Color('#fff'), 0.3); Object.assign(m.stal, { map: q.kolor, normalMap: q.normalne, roughnessMap: q.arm, metalnessMap: q.arm, bumpMap: null, roughness: 1, metalness: 1, needsUpdate: true }); });
+  gdySkan('skora', (q) => Object.assign(m.skora, { normalMap: q.normalne, roughnessMap: q.arm, bumpMap: null, roughness: 1, needsUpdate: true }));
   for (const k in m) zKrwia(m[k], krew); return m;
 }
 

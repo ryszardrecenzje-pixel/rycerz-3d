@@ -7,6 +7,7 @@ import { zbudujArene } from './arena.js';
 import { Niebo, Obraz, MOKRO } from './grafika.js';
 import { Czastki } from './czastki.js';
 import { rozluznij, SmugaOstrza, OSTRZE } from './ruch.js';
+import { wczytajSkany } from './skany.js';
 import * as dzwiek from './dzwiek.js';
 
 const $ = (q) => document.querySelector(q), { PI, sin, cos, min, max } = Math, KROK = 1 / 60, KLUCZ = 'rycerz3d-rekord';
@@ -15,6 +16,7 @@ rysownik.shadowMap.enabled = true; rysownik.shadowMap.type = THREE.PCFShadowMap;
 document.body.prepend(rysownik.domElement);
 const scena = new THREE.Scene(), kamera = new THREE.PerspectiveCamera(62, 1, 0.1, 1000);
 
+wczytajSkany(rysownik);
 const niebo = new Niebo(rysownik, scena), arena = zbudujArene(scena, rysownik), obraz = new Obraz(rysownik), czastki = new Czastki(scena);
 const blyskW = new THREE.PointLight('#ff9a40', 0, 26, 1.4); scena.add(blyskW);
 
@@ -258,14 +260,17 @@ function hud() {
 // ---------- pętla ----------
 // Jakość: ultra trzyma pełną rozdzielczość, auto schodzi niżej, gdy średnia klatka trwa za długo.
 let tryb = 'auto', jakosc = 1.5, klatek = 0, odKiedy = 0, powroty = 0; try { tryb = localStorage.getItem('rycerz3d-grafika') || 'auto'; } catch { /* bez zapisu */ }
-function ustawTryb(t) { tryb = t; jakosc = t === 'ultra' ? max(1, devicePixelRatio) : min(devicePixelRatio, t === 'szybka' ? 1 : 1.5); obraz.probki(t === 'ultra' ? 8 : t === 'szybka' ? 2 : 4); klatek = odKiedy = powroty = 0; const c = niebo.slonce.shadow, n = t === 'ultra' ? 4096 : t === 'szybka' ? 1536 : 2560; if (c.mapSize.x !== n) { c.mapSize.set(n, n); c.map?.dispose(); c.map = null; } try { localStorage.setItem('rycerz3d-grafika', t); } catch { /* bez zapisu */ } rozmiar(); }
+function ustawTryb(t) { tryb = t; jakosc = t === 'ultra' ? max(1, devicePixelRatio) : min(devicePixelRatio, t === 'szybka' ? 1 : 1.25); obraz.probki(t === 'ultra' ? 8 : t === 'szybka' ? 2 : 4); klatek = odKiedy = powroty = 0; const c = niebo.slonce.shadow, n = t === 'ultra' ? 4096 : t === 'szybka' ? 1536 : 2560; if (c.mapSize.x !== n) { c.mapSize.set(n, n); c.map?.dispose(); c.map = null; } try { localStorage.setItem('rycerz3d-grafika', t); } catch { /* bez zapisu */ } rozmiar(); }
 $('#grafika').value = tryb; $('#grafika').addEventListener('change', (e) => ustawTryb(e.target.value));
 function rozmiar() { rysownik.setPixelRatio(jakosc); rysownik.setSize(innerWidth, innerHeight); obraz.rozmiar(rysownik.domElement.width, rysownik.domElement.height); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); }
 addEventListener('resize', rozmiar); ustawTryb(tryb);
-let ostatni = performance.now(), czas = 0;
+let ostatni = performance.now(), czas = 0, graOd = 0;
 function klatka(teraz) {
-  const dt = min(0.1, (teraz - ostatni) / 1000); ostatni = teraz; czas += dt;
-  if (gra && tryb === 'auto') { if (!odKiedy || teraz - odKiedy > 4000) { odKiedy = teraz; klatek = 0; } klatek++; if (teraz - odKiedy > 1800) { const sr = (teraz - odKiedy) / klatek; odKiedy = teraz; klatek = 0; if (sr > 21 && jakosc > 0.95) { jakosc = max(0.95, jakosc * (sr > 30 ? 0.78 : 0.88)); if (jakosc < 1.2) obraz.probki(2); rozmiar(); } else if (sr < 17.2 && jakosc < 1.4 && powroty < 3) { powroty++; jakosc *= 1.12; rozmiar(); } } } else odKiedy = 0;
+  const przerwa = teraz - ostatni, dt = min(0.1, przerwa / 1000); ostatni = teraz; czas += dt;
+  // Klatka dłuższa niż ćwierć sekundy to przepełniona karta: od razu niżej i bez powrotów. Pierwsze dwie sekundy to rozruch, a przerwa ponad 3 s to przełączona karta przeglądarki.
+  graOd = gra ? graOd || teraz : 0;
+  if (gra && tryb === 'auto' && przerwa > 250 && przerwa < 3000 && teraz - graOd > 2000) { powroty = 3; odKiedy = 0; if (jakosc > 0.8) { jakosc = max(0.8, jakosc * 0.85); obraz.probki(2); rozmiar(); } }
+  if (gra && tryb === 'auto') { if (!odKiedy || teraz - odKiedy > 4000) { odKiedy = teraz; klatek = 0; } klatek++; if (teraz - odKiedy > 1800) { const sr = (teraz - odKiedy) / klatek; odKiedy = teraz; klatek = 0; if (sr > 21 && jakosc > 0.95) { jakosc = max(0.95, jakosc * (sr > 30 ? 0.78 : 0.88)); if (jakosc < 1.2) obraz.probki(2); rozmiar(); } else if (sr < 17.2 && jakosc < 1.4 && powroty < 1) { powroty++; jakosc *= 1.12; rozmiar(); } } } else odKiedy = 0;
   if (gra && !wybor) {
     if (zatrzymanie > 0) zatrzymanie -= dt; else zapas += dt * tempo; tempo = min(1, tempo + dt * 0.55);
     while (zapas >= KROK) { zapas -= KROK; krok(s, KROK, wejscie(KROK)); poKroku(); for (const e of s.zdarzenia) reaguj(e); if (s.dary && s.licznik < 5.4) { pokazDary(); break; } }
