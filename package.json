@@ -1,0 +1,1 @@
+{ "name": "rycerz-3d", "private": true, "type": "module", "scripts": { "start": "npx --yes http-server . -a 127.0.0.1 -p 5190 -c-1", "test": "node --test" } }

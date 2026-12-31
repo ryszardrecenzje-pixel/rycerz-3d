@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena Rycerza</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+<style>
+  :root { --tekst: #f3ead6; --zloto: #e0b860; --tlo: #17120dee; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; background: #1b1612; color: var(--tekst); font: 16px/1.5 Georgia, "Times New Roman", serif; }
+  canvas { position: fixed; inset: 0; display: block; }
+  .hud { position: fixed; pointer-events: none; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+  .pasek { height: 18px; background: #0009; border: 1px solid #e0b86099; } .pasek i { display: block; height: 100%; background: linear-gradient(#d2483c, #7d1712); }
+  #zdrowie { left: 22px; bottom: 24px; width: 280px; } #zdrowie b { font-size: 15px; }
+  #fala { left: 22px; top: 16px; font-size: 22px; color: var(--zloto); font-weight: bold; } #fala small { display: block; font-size: 15px; color: var(--tekst); font-weight: normal; }
+  #bronie { right: 22px; bottom: 24px; display: flex; gap: 8px; align-items: end; }
+  .miejsce { min-width: 104px; padding: 7px 10px; background: #0f0b08bb; border: 1px solid #ffffff30; opacity: .75; } .miejsce.on { border-color: var(--zloto); opacity: 1; box-shadow: 0 0 12px #e0b86055; } .miejsce small { display: block; color: var(--zloto); }
+  #celownik { left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border: 2px solid #fffc; border-radius: 50%; transition: transform .05s; } #celownik::after { content: ""; position: absolute; left: 7px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: #fff; }
+  #podpowiedz { left: 50%; bottom: 24%; transform: translateX(-50%); font-size: 18px; } kbd { background: #fff2; border: 1px solid #fff4; border-radius: 3px; padding: 0 7px; font: inherit; font-weight: bold; }
+  #komunikat { left: 50%; top: 20%; transform: translateX(-50%); text-align: center; font-size: 34px; font-weight: bold; color: var(--zloto); opacity: 0; transition: opacity .4s; width: 90vw; }
+  #boss { left: 50%; top: 18px; width: min(480px, 42vw); transform: translateX(-50%); text-align: center; font-weight: bold; }
+  #bol { inset: 0; box-shadow: inset 0 0 170px 40px #a00c; opacity: 0; }
+  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #0006; } #menu[hidden], .hud[hidden] { display: none; }
+  #menu > div { background: var(--tlo); border: 1px solid var(--zloto); border-top: 6px solid #8f1f1a; padding: 26px 34px; width: min(620px, 94vw); max-height: 94vh; overflow: auto; }
+  h1 { margin: 0; color: var(--zloto); font-size: 40px; line-height: 1.15; } p { margin: 10px 0; } dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 14px 0; } dt { white-space: nowrap; } dd { margin: 0; }
+  button { font: bold 19px Georgia, serif; padding: 11px 28px; background: #8f1f1a; color: #fff3dc; border: 1px solid var(--zloto); cursor: pointer; } button:focus-visible { outline: 3px solid #fff; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<div class="hud" id="bol"></div>
+<div class="hud" id="fala"></div>
+<div class="hud" id="boss" hidden><span></span><div class="pasek"><i></i></div></div>
+<div class="hud" id="celownik"></div>
+<div class="hud" id="podpowiedz"></div>
+<div class="hud" id="komunikat" role="status"></div>
+<div class="hud" id="zdrowie"><b></b><div class="pasek"><i></i></div></div>
+<div class="hud" id="bronie"></div>
+<div id="menu"><div>
+  <h1 id="tytul">Arena Rycerza</h1>
+  <p id="opis">Stoisz sam pośrodku areny. Podnieś broń, zanim otworzą się bramy, i przetrwaj 15 fal wrogów, by zdobyć koronę.</p>
+  <dl>
+    <dt><kbd>WSAD</kbd></dt><dd>ruch, mysz obraca rycerza i celuje (lub strzałki)</dd>
+    <dt><kbd>lewy przycisk</kbd> <kbd>J</kbd></dt><dd>cios; z łukiem przytrzymaj, by naciągnąć, i puść</dd>
+    <dt><kbd>prawy przycisk</kbd> <kbd>K</kbd></dt><dd>rzut trzymaną bronią</dd>
+    <dt><kbd>E</kbd></dt><dd>podniesienie broni z ziemi (nosisz do trzech)</dd>
+    <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> lub kółko</dt><dd>zmiana broni</dd>
+    <dt><kbd>spacja</kbd></dt><dd>unik, w jego trakcie nic Cię nie zrani</dd>
+    <dt><kbd>Esc</kbd></dt><dd>pauza</dd>
+  </dl>
+  <button id="graj">Wejdź na arenę</button> <span id="rekord"></span>
+</div></div>
+<script type="module" src="gra.js"></script>
+</body>
+</html>
