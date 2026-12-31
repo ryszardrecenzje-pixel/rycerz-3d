@@ -4,7 +4,8 @@
 
 - `dane.js`: cały balans
 - `logika.js`: zasady gry, testy: `npm test`
-- `modele.js`: postacie, broń i arena
+- `postac.js`: postacie, fizyka pancerza i tkanin, odcinanie
+- `bronie.js`, `arena.js`: broń i arena
 - `gra.js`: kamera, sterowanie, efekty
 
 Lokalnie: `npm start`. Biblioteka: Three.js (MIT, `vendor/`).

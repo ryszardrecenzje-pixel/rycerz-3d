@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu } from './logika.js';
+import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu, celZPomoca, namierz } from './logika.js';
 import { ARENA, FILARY, BRONIE } from './dane.js';
 
 const DT = 1 / 60, ziarno = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -76,10 +76,49 @@ test('bot: pierwsze fale da się przejść, ale gra nie jest za łatwa', () => {
       const c = !w || (l && o(l) < 5 && o(w) > 5) ? l : w;
       if (!c) { krok(s, DT); continue; }
       const kat = Math.atan2(c.x - g.x, c.z - g.z), zagrozenie = w && (w.atak > 0 && w.atak < 0.2) && o(w) < 3 && w.bron !== 'luk', d = o(c) > (c === w ? 1.9 : 0.5) ? 1 : 0;
-      krok(s, DT, { dx: Math.sin(kat) * (zagrozenie ? -1 : d), dz: Math.cos(kat) * (zagrozenie ? -1 : d), kat, cel: { x: c.x, y: 1.1, z: c.z }, atak: c === w && o(w) < 2.6, unik: zagrozenie && i % 3 === 0, podnies: c === l, rzut: c === w && g.bronie.length === 2 && o(w) > 6 && o(w) < 9 });
+      krok(s, DT, { dx: Math.sin(kat) * (zagrozenie ? -1 : d), dz: Math.cos(kat) * (zagrozenie ? -1 : d), kat, cel: { x: c.x, y: 1.1, z: c.z }, atak: c === w && o(w) < 2.6, unik: zagrozenie && i % 3 === 0, podnies: c === l, miejsce: Math.max(0, g.bronie.findIndex((b) => b !== 'luk')), rzut: c === w && g.bronie.length === 2 && o(w) > 6 && o(w) < 9 });
     }
     return s.fala;
   });
   console.log('bot doszedł do fal:', fale.join(', '));
   assert.ok(Math.min(...fale) >= 3 && Math.max(...fale) < 40);
+});
+
+test('miecz odcina rękę osłabionemu wrogowi: traci broń, słabnie i się wykrwawia', () => {
+  let ile = 0;
+  for (let nr = 1; nr < 40; nr++) {
+    const { s, w } = pojedynek(['miecz'], 'piechur'); s.los = ziarno(nr * 97); Object.assign(w, { hp: 55, maxHp: 100 });
+    krok(s, DT, { atak: true, kat: 0 }); biegnij(s, 12, { kat: 0 });
+    if (!w.brak) continue;
+    ile++;
+    if (w.brak === 'P') { assert.equal(w.bron, 'piesc'); assert.ok(w.rany < 10 && s.lezace.some((l) => l.typ === 'miecz')); }
+    s.gracz.x = 15; biegnij(s, 60 * 9);
+    assert.ok(w.hp <= 0 && s.pokonani === 1);
+  }
+  assert.ok(ile > 5 && ile < 35, String(ile));
+});
+
+test('śmiertelne cięcie coś odcina, maczuga i strzała nie', () => {
+  const uciete = (bron) => { const { s, w } = pojedynek([bron], 'piechur'); w.hp = 5; let u = 0; for (let i = 0; i < 40; i++) { krok(s, DT, { atak: i === 0, kat: 0 }); u += s.zdarzenia.filter((e) => e.typ === 'uciecie').length; } assert.equal(s.pokonani, 1); return u; };
+  assert.equal(uciete('miecz'), 1); assert.equal(uciete('maczuga'), 0);
+});
+
+test('unik przerywa cios, a cios można zadać zaraz po uniku', () => {
+  const { s, g } = pojedynek(['maczuga']);
+  krok(s, DT, { atak: true, kat: 0 }); assert.ok(g.akcja);
+  krok(s, DT, { unik: true, atak: true, kat: 0, dx: 1, dz: 0 }); assert.ok(g.unik > 0 && !g.akcja);
+  biegnij(s, 24, { atak: true, kat: 0 }); assert.ok(g.akcja && g.unik <= 0);
+});
+
+test('pomoc w celowaniu łapie wroga obok celownika, ale nie za plecami', () => {
+  const { s, w } = pojedynek([], 'osilek', 8), o = { x: 0, y: 2, z: -4 };
+  const c = celZPomoca(s, o, { x: Math.sin(0.12), y: -0.05, z: Math.cos(0.12) });
+  assert.ok(Math.hypot(c.x - w.x, c.z - w.z) < 0.01);
+  assert.ok(celZPomoca(s, o, { x: 0, y: -0.05, z: -1 }).z < -4);
+  assert.equal(namierz(s, null), w);
+});
+
+test('broń sama wpada do wolnego miejsca i nie zmienia trzymanej', () => {
+  const s = nowySwiat(ziarno(1)); s.gracz.bronie = ['luk']; s.lezace = [{ id: 1, typ: 'miecz', x: 0.5, z: 0, r: 0.3 }];
+  krok(s, DT); assert.deepEqual(s.gracz.bronie, ['luk', 'miecz']); assert.equal(bronGracza(s.gracz), 'luk');
 });

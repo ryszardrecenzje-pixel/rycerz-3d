@@ -1,5 +1,5 @@
 // Zasady gry bez grafiki. Kąt 0 patrzy w stronę +z, kierunek = (sin kąt, cos kąt).
-import { ARENA, FILARY, BRAMY, RYCERZ, CEL_FALI, BRONIE, RZUT, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, SZARZA, FALA, LUPY, skladFali } from './dane.js';
+import { ARENA, FILARY, BRAMY, RYCERZ, CEL_FALI, BRONIE, RZUT, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, SZARZA, CIECIE, ASYSTA, FALA, LUPY, skladFali } from './dane.js';
 
 const { sin, cos, atan2, min, max, sqrt, abs, PI } = Math;
 const odl = (a, b) => sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
@@ -41,6 +41,24 @@ export function punktCelu(s, o, k, zasieg = 50) {
     if (p.y <= 0.02 || (przed && (p.x * p.x + p.z * p.z > ARENA * ARENA || FILARY.some((f) => p.y < 5 && odl(p, f) < f.r) || s.wrogowie.some((w) => w.hp > 0 && p.y < w.wys && odl(p, w) < w.r + 0.1)))) return p;
   }
   return { x: o.x + k.x * zasieg, y: o.y + k.y * zasieg, z: o.z + k.z * zasieg };
+}
+
+// Celownik z pomocą: jeśli promień mija wroga o włos, celujemy w jego tułów.
+export function celZPomoca(s, o, k) {
+  const p = punktCelu(s, o, k);
+  if (s.wrogowie.some((w) => odl(w, p) < w.r + 0.3 && p.y > 0.05)) return p;
+  let naj = null, kat = ASYSTA.kat;
+  for (const w of s.wrogowie) {
+    const x = w.x - o.x, y = w.wys * 0.62 - o.y, z = w.z - o.z, r = Math.acos(min(1, (x * k.x + y * k.y + z * k.z) / sqrt(x * x + y * y + z * z)));
+    if (r < kat) { kat = r; naj = w; }
+  }
+  return naj ? { x: naj.x, y: naj.wys * 0.62, z: naj.z } : p;
+}
+// Wróg, do którego rycerz sam się zwraca. Trzymamy się poprzedniego, chyba że inny jest wyraźnie bliżej.
+export function namierz(s, poprzedni, zasieg = ASYSTA.zasieg) {
+  let naj = null, o = zasieg;
+  for (const w of s.wrogowie) { const d = odl(w, s.gracz) - (w.id === poprzedni?.id ? 1.2 : 0); if (d < o) { o = d; naj = w; } }
+  return naj;
 }
 
 // we: { dx, dz: kierunek w świecie, kat, cel: {x,y,z}, atak: trzymany, rzut, podnies, unik, miejsce }
@@ -100,7 +118,7 @@ function krokGracza(s, dt, we) {
   }
   let vx = 0, vz = 0;
   if (g.unik > 0) { g.unik -= dt; vx = sin(g.katUniku) * RYCERZ.unik.predkosc; vz = cos(g.katUniku) * RYCERZ.unik.predkosc; }
-  else if (d) { const v = RYCERZ.szybkosc * (g.naciag ? 0.45 : g.akcja ? 0.65 : 1) / d; vx = we.dx * v; vz = we.dz * v; }
+  else if (d) { const v = RYCERZ.szybkosc * (g.naciag ? 0.45 : g.akcja ? 0.85 : 1) / d; vx = we.dx * v; vz = we.dz * v; }
   g.x += vx * dt; g.z += vz * dt;
   g.predkosc = sqrt(vx * vx + vz * vz);
   g.ruchKat = atan2(vx, vz);
@@ -138,11 +156,12 @@ function zbieraj(s, podnies) {
     if (l.typ === 'mikstura') { if (g.hp >= RYCERZ.hp) continue; g.hp = min(RYCERZ.hp, g.hp + LUPY.leczy); } else g.strzaly += l.ile;
     l.koniec = true; s.zdarzenia.push({ typ: 'zebrano', co: l.typ, ile: l.ile });
   }
-  const b = podnies && !g.akcja && najblizszaBron(s);
+  // Do wolnego miejsca broń wpada sama, E służy do zamiany i do sięgania dalej.
+  const l = !g.akcja && najblizszaBron(s), b = l && (podnies || (g.bronie.length < RYCERZ.miejsca && odl(l, g) < 1.1)) ? l : null;
   if (!b) return;
   b.koniec = true;
   g.naciag = 0;
-  if (g.bronie.length < RYCERZ.miejsca) { g.bronie.push(b.typ); g.wybrana = g.bronie.length - 1; }
+  if (g.bronie.length < RYCERZ.miejsca) { g.bronie.push(b.typ); if (podnies || g.bronie.length === 1) g.wybrana = g.bronie.length - 1; }
   else { const stara = g.bronie[g.wybrana]; g.bronie[g.wybrana] = b.typ; poloz(s, stara, g.x, g.z); }
   s.zdarzenia.push({ typ: 'zebrano', co: b.typ, ile: 1 });
 }
@@ -150,7 +169,7 @@ function uderz(s) {
   const g = s.gracz, b = BRONIE[g.akcja.bron];
   for (const w of s.wrogowie) {
     const o = odl(w, g);
-    if (o < b.zasieg + w.r && (o < w.r + 0.6 || abs(roznica(katDo(g, w), g.kat)) < b.luk)) zranWroga(s, w, b.rany * (0.9 + s.los() * 0.2), katDo(g, w), b.odrzut, b.ogluszenie, false);
+    if (o < b.zasieg + w.r && (o < w.r + 0.6 || abs(roznica(katDo(g, w), g.kat)) < b.luk)) zranWroga(s, w, b.rany * (0.9 + s.los() * 0.2), katDo(g, w), b.odrzut, b.ogluszenie, false, g.akcja.bron);
   }
 }
 function rzuc(s, cel) {
@@ -168,18 +187,32 @@ function wystrzel(s, p, cel, v, graw, skad = s.gracz) {
   s.pociski.push({ id: s.id++, ...p, x, y, z, vx: dx / t, vy: dy / t + (graw * t) / 2, vz: dz / t, graw, t: 0 });
 }
 
-function zranWroga(s, w, ile, kat, odrzut, ogluszenie, glowa) {
+function zranWroga(s, w, ile, kat, odrzut, ogluszenie, glowa, bron) {
   if (w.hp <= 0) return;
   w.hp -= ile;
   const m = w.boss ? 0.15 : w.twardy ? 0.5 : 1;
   w.vx += sin(kat) * odrzut * m; w.vz += cos(kat) * odrzut * m;
   // Twardym wrogom atak przerywa tylko mocne ogłuszenie, bossowi nic.
   if (!w.boss && (!w.twardy || ogluszenie >= 0.6)) { w.ogluszony = max(w.ogluszony, ogluszenie * m); w.atak = 0; }
-  s.zdarzenia.push({ typ: 'trafienie', id: w.id, x: w.x, y: glowa ? w.wys * 0.9 : w.wys * 0.65, z: w.z, ile, glowa });
-  if (w.hp > 0) return;
+  s.zdarzenia.push({ typ: 'trafienie', id: w.id, x: w.x, y: glowa ? w.wys * 0.9 : w.wys * 0.65, z: w.z, ile, glowa, kat, bron });
+  if (w.hp > 0) { if (bron === 'miecz' && !w.boss && !w.brak && w.hp < w.maxHp * CIECIE.ponizej && s.los() < CIECIE.szansa) odetnijReke(s, w, kat); return; }
+  if (bron === 'miecz') {
+    const czesci = ['glowa', 'lokiecP', 'lokiecL', 'ramieP', 'ramieL', 'kolanoP', 'kolanoL'].filter((c) => !w.brak || !c.endsWith(w.brak) || c.startsWith('kolano'));
+    s.zdarzenia.push({ typ: 'uciecie', id: w.id, czesc: glowa || w.boss ? 'glowa' : czesci[Math.floor(s.los() * czesci.length)], kat });
+  }
+  padl(s, w, kat, glowa);
+}
+function odetnijReke(s, w, kat) {
+  w.brak = s.los() < 0.5 ? 'P' : 'L';
+  s.zdarzenia.push({ typ: 'uciecie', id: w.id, czesc: 'lokiec' + w.brak, kat });
+  // Bez prawej ręki nie ma czym walczyć, a z łuku nie strzeli się jedną.
+  if (w.brak === 'P' || w.bron === 'luk') { poloz(s, w.bron, w.x, w.z); Object.assign(w, { bron: 'piesc', rany: w.rany * CIECIE.rany, zasieg: CIECIE.zasieg, zamach: 0.45, przerwa: 1, atak: 0 }); }
+}
+function padl(s, w, kat, glowa) {
+  w.hp = 0;
   s.punkty += w.punkty * (glowa ? 1.5 : 1); s.pokonani++;
   s.zdarzenia.push({ typ: 'smierc', id: w.id, kat, boss: w.boss });
-  if (w.boss || s.los() < LUPY.bron) poloz(s, w.bron, w.x, w.z);
+  if (BRONIE[w.bron].rzut && (w.boss || s.los() < LUPY.bron)) poloz(s, w.bron, w.x, w.z);
   if (w.bron === 'luk') poloz(s, 'strzaly', w.x + 0.6, w.z, LUPY.strzaly);
   if (w.boss || s.los() < LUPY.mikstura) poloz(s, 'mikstura', w.x - 0.6, w.z);
 }
@@ -202,6 +235,8 @@ function krokWrogow(s, dt) {
   for (const w of s.wrogowie) {
     w.x += w.vx * dt; w.z += w.vz * dt; w.vx *= 1 - 7 * dt; w.vz *= 1 - 7 * dt;
     w.predkosc = 0;
+    if (w.brak && w.hp > 0 && (w.hp -= CIECIE.krwawienie * dt) <= 0) padl(s, w, w.kat + PI, false);
+    if (w.hp <= 0) continue;
     if (w.ogluszony > 0) w.ogluszony -= dt; else mysl(s, w, dt);
     for (const q of s.wrogowie) if (q !== w) { const o = odl(w, q), m = w.r + q.r + 0.15; if (o < m && o > 0.001) { w.x += ((w.x - q.x) / o) * (m - o) * 0.4; w.z += ((w.z - q.z) / o) * (m - o) * 0.4; } }
     const o = odl(w, g), m = w.r + g.r; if (o < m && o > 0.001) { w.x += ((w.x - g.x) / o) * (m - o); w.z += ((w.z - g.z) / o) * (m - o); }
@@ -251,7 +286,7 @@ function krokPociskow(s, dt) {
     const kat = atan2(p.vx, p.vz), bron = p.typ !== 'strzala';
     if (p.moj) {
       const w = s.wrogowie.find((q) => q.hp > 0 && p.y > 0 && p.y < q.wys + 0.1 && odl(p, q) < q.r + (bron ? 0.3 : 0.12));
-      if (w) { const glowa = p.y > w.wys * 0.8; zranWroga(s, w, p.sila * (glowa ? GLOWA : 1), kat, bron ? 6 : 3, bron ? 0.8 : 0.35, glowa); p.koniec = true; if (bron) poloz(s, p.typ, p.x, p.z); }
+      if (w) { const glowa = p.y > w.wys * 0.8; zranWroga(s, w, p.sila * (glowa ? GLOWA : 1), kat, bron ? 6 : 3, bron ? 0.8 : 0.35, glowa, p.typ); p.koniec = true; if (bron) poloz(s, p.typ, p.x, p.z); }
     } else if (p.y > 0 && p.y < 1.8 && odl(p, s.gracz) < s.gracz.r && s.gracz.unik <= 0) { p.koniec = true; zranGracza(s, p.sila, kat); }
     if (p.koniec) break;
     if (p.y <= 0.05 || p.x * p.x + p.z * p.z > (ARENA - 0.2) ** 2 || FILARY.some((f) => p.y < 5 && odl(p, f) < f.r)) {

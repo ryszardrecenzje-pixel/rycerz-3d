@@ -24,6 +24,9 @@ export const WROGOWIE = {
   czarny:  { nazwa: 'Czarny Rycerz', hp: 620, rany: 30, szyb: 3.8, r: 0.65, wys: 2.3, zasieg: 2.8, zamach: 0.55, przerwa: 1,   bron: 'miecz',   punkty: 200, twardy: true, boss: true },
 };
 export const SZARZA = { co: 6, zapowiedz: 0.8, czas: 0.9, predkosc: 14 };
+// Miecz (cięty lub rzucony) może odciąć rękę osłabionemu wrogowi; śmiertelne cięcie zawsze coś odcina.
+export const CIECIE = { ponizej: 0.6, szansa: 0.45, krwawienie: 6, rany: 0.4, zasieg: 1.5 };
+export const ASYSTA = { kat: 0.16, zasieg: 9 }; // o ile radianów celownik może minąć wroga
 export const FALA = { przerwa: 7, naraz: 9, coBoss: 5, hp: 0.07, rany: 0.045, leczenie: 25 };
 export const LUPY = { bron: 0.35, mikstura: 0.14, leczy: 30, strzaly: 4, limitBroni: 10 };
 

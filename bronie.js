@@ -1,0 +1,63 @@
+// Broń i wspólne narzędzia do budowania modeli.
+import * as THREE from 'three';
+const { PI, sin, cos, floor } = Math;
+export const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(4242);
+
+// ---------- tekstury ----------
+export function tekstura(w, h, rysuj, px = 1, py = 1, kolor = true) {
+  const p = document.createElement('canvas'); p.width = w; p.height = h; rysuj(p.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(p); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(px, py); t.anisotropy = 8;
+  if (kolor) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+export const plamy = (c, w, h, ile, r, kolory, a) => { for (let i = 0; i < ile; i++) { c.globalAlpha = a * los(); c.fillStyle = kolory[i % kolory.length]; c.beginPath(); c.ellipse(los() * w, los() * h, r * (0.3 + los()), r * (0.2 + los() * 0.7), los() * 3, 0, 7); c.fill(); } c.globalAlpha = 1; };
+export const mur = (wypukly) => (c, w, h) => {
+  c.fillStyle = wypukly ? '#222' : '#4b453d'; c.fillRect(0, 0, w, h); const n = 8, wy = h / n;
+  for (let y = 0; y < n; y++) for (let x = -1; x < 5; x++) {
+    const sz = w / 4, x0 = x * sz + (y % 2) * sz * 0.5, v = 95 + floor(los() * 45);
+    c.fillStyle = wypukly ? `rgb(${v + 80},${v + 80},${v + 80})` : `rgb(${v + 28},${v + 18},${v + 2})`; c.beginPath(); c.roundRect(x0 + 3, y * wy + 3, sz - 6, wy - 6, 7); c.fill();
+  }
+  plamy(c, w, h, 900, 5, ['#000', '#fff', '#3a3226'], 0.13);
+};
+export const piasek = (c, w, h) => { c.fillStyle = '#b3935f'; c.fillRect(0, 0, w, h); plamy(c, w, h, 260, 60, ['#8d6f42', '#c9ab76', '#a5834f'], 0.35); plamy(c, w, h, 9000, 1.6, ['#5f4a2c', '#e2c896', '#8a6c41'], 0.6); };
+const drewno = (c, w, h) => { c.fillStyle = '#6b4727'; c.fillRect(0, 0, w, h); for (let i = 0; i < 260; i++) { c.globalAlpha = 0.25; c.strokeStyle = i % 2 ? '#3c2613' : '#8d6338'; c.beginPath(); const x = los() * w; c.moveTo(x, 0); c.bezierCurveTo(x + 8, h * 0.3, x - 8, h * 0.6, x + 3, h); c.stroke(); } c.globalAlpha = 1; for (let x = 0; x < w; x += w / 4) { c.fillStyle = '#1d1209'; c.fillRect(x, 0, 3, h); } };
+
+export const st = (o) => new THREE.MeshStandardMaterial(o);
+export const DREWNO = st({ map: tekstura(256, 256, drewno), roughness: 0.85 }), SKORA = st({ color: '#5a3a22', roughness: 0.8 }), STAL = st({ color: '#cdd3da', metalness: 0.95, roughness: 0.24 }), ZELAZO = st({ color: '#5b5e63', metalness: 0.85, roughness: 0.5 }), ZLOTO = st({ color: '#d8a843', metalness: 0.95, roughness: 0.3 }), CZERN = st({ color: '#0a0908', roughness: 1 });
+export const DREWNO_JEDNOLITE = st({ color: '#6b4727', roughness: 0.9 });
+export const kamien = (px, py) => st({ map: tekstura(512, 512, mur(false), px, py), bumpMap: tekstura(512, 512, mur(true), px, py, false), bumpScale: 2.5, roughness: 0.95 });
+
+export function dodaj(rodzic, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = m.receiveShadow = true; rodzic.add(m); return m;
+}
+export const grupa = (rodzic, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); rodzic?.add(g); return g; };
+export const walec = (a, b, h, n = 14) => new THREE.CylinderGeometry(a, b, h, n), kula = (r, a = 18, b = 12) => new THREE.SphereGeometry(r, a, b), pudlo = (x, y, z) => new THREE.BoxGeometry(x, y, z), tok = (pkt, n = 20) => new THREE.LatheGeometry(pkt.map(([x, y]) => new THREE.Vector2(x, y)), n);
+
+// ---------- broń: chwyt w punkcie 0, ostrze wzdłuż +z ----------
+export function modelBroni(typ) {
+  const g = new THREE.Group();
+  if (typ === 'miecz') {
+    const k = new THREE.Shape(); k.moveTo(-0.032, 0); k.lineTo(-0.026, 0.82); k.lineTo(0, 0.95); k.lineTo(0.026, 0.82); k.lineTo(0.032, 0);
+    const o = new THREE.ExtrudeGeometry(k, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.006, bevelSegments: 1 }); o.rotateX(PI / 2);
+    dodaj(g, o, STAL, 0, 0, 0.1); dodaj(g, pudlo(0.008, 0.022, 0.6), ZELAZO, 0, -0.002, 0.42);
+    dodaj(g, pudlo(0.26, 0.035, 0.035), ZLOTO, 0, 0, 0.09); for (const x of [-0.13, 0.13]) dodaj(g, kula(0.026), ZLOTO, x, 0, 0.09);
+    dodaj(g, walec(0.017, 0.019, 0.2), SKORA, 0, 0, -0.01, PI / 2); dodaj(g, kula(0.035), ZLOTO, 0, 0, -0.13);
+  }
+  if (typ === 'maczuga') {
+    dodaj(g, walec(0.024, 0.02, 0.72), DREWNO, 0, 0, 0.26, PI / 2); dodaj(g, walec(0.028, 0.028, 0.18), SKORA, 0, 0, -0.01, PI / 2); dodaj(g, kula(0.032), ZELAZO, 0, 0, -0.11);
+    const gl = grupa(g, 0, 0, 0.68); dodaj(gl, kula(0.1), ZELAZO);
+    for (let i = 0; i < 14; i++) { const v = new THREE.Vector3().setFromSphericalCoords(0.12, Math.acos(1 - (2 * (i + 0.5)) / 14), i * 2.4), c = dodaj(gl, new THREE.ConeGeometry(0.022, 0.085, 6), STAL, v.x, v.y, v.z); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); }
+  }
+  if (typ === 'luk') {
+    const kr = new THREE.CatmullRomCurve3([[0, 0.68, -0.13], [0, 0.6, -0.12], [0, 0.32, 0.03], [0, 0, 0.06], [0, -0.32, 0.03], [0, -0.6, -0.12], [0, -0.68, -0.13]].map((p) => new THREE.Vector3(...p)));
+    dodaj(g, new THREE.TubeGeometry(kr, 28, 0.017, 7), DREWNO); dodaj(g, walec(0.025, 0.025, 0.14), SKORA, 0, 0, 0.055);
+    g.userData.cieciwa = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.66, -0.13), new THREE.Vector3(0, 0, -0.13), new THREE.Vector3(0, -0.66, -0.13)]), new THREE.LineBasicMaterial({ color: '#eee3c8' })); g.add(g.userData.cieciwa);
+    g.userData.strzala = modelBroni('strzala'); g.userData.strzala.visible = false; g.add(g.userData.strzala);
+  }
+  if (typ === 'strzala') { dodaj(g, walec(0.008, 0.008, 0.78, 6), DREWNO, 0, 0, 0.26, PI / 2); dodaj(g, new THREE.ConeGeometry(0.02, 0.07, 6), STAL, 0, 0, 0.68, PI / 2); for (const r of [0, 2.09, 4.19]) dodaj(g, pudlo(0.003, 0.05, 0.12), PIORA, sin(r) * 0.025, cos(r) * 0.025, -0.07, 0, 0, -r); }
+  if (typ === 'strzaly') for (let i = 0; i < 5; i++) { const a = modelBroni('strzala'); a.position.set((i - 2) * 0.05, 0, (i % 2) * 0.05); a.rotation.y = (i - 2) * 0.06; g.add(a); }
+  if (typ === 'mikstura') { dodaj(g, tok([[0, 0], [0.11, 0.01], [0.13, 0.09], [0.09, 0.18], [0.035, 0.22], [0.035, 0.3], [0.045, 0.31]]), st({ color: '#d61f2c', emissive: '#7a0a10', roughness: 0.12, metalness: 0.1 })); dodaj(g, walec(0.03, 0.03, 0.06), DREWNO, 0, 0.33); }
+  return g;
+}
+const PIORA = st({ color: '#e8e2d2', roughness: 0.9 });
+
