@@ -201,3 +201,10 @@ test('rzucona włócznia: wbija się grotem w ziemię, a zabitego przebija i tra
   const p = pojedynek(['wlocznia'], 'piechur', 4); p.w.hp = 1; const d = dodajWroga(p.s, 'piechur', { x: 0, z: 7 }); Object.assign(d, { x: 0, z: 7, hp: 1e4, maxHp: 1e4, tarcza: false, ogluszony: 99 });
   krok(p.s, DT, { rzut: true, cel: { x: 0, y: 1.2, z: 4 }, kat: 0 }); biegnij(p.s, 80, { cel: { x: 0, y: 1.2, z: 4 }, kat: 0 }); assert.ok(p.w.hp <= 0); assert.ok(d.hp < 1e4);
 });
+
+test('wróg doskakuje w trakcie zamachu, rusza z rozpędem i zmienia ciosy', () => {
+  const { s, g, w } = pojedynek(['miecz'], 'piechur', 8); Object.assign(w, { szyb: 3.5, odnowa: 0 }); krok(s, DT, { kat: 0 }); assert.ok(w.predkosc < 1.5, 'start stopniowy');
+  let doskok = 0, zStart = null, boki = 0; const ruchy = new Set();
+  for (let i = 0; i < 60 * 14; i++) { const byl = w.atak; krok(s, DT, { kat: 0 }); g.hp = 100; const o = Math.hypot(w.x - g.x, w.z - g.z); if (w.atak > 0) { if (byl <= 0) zStart = o; doskok = Math.max(doskok, zStart - o); ruchy.add(w.nrCiosu); } else if (w.odnowa > 0) boki += w.predkosc * DT; }
+  assert.ok(doskok > 0.3, 'doskok ' + doskok); assert.ok(ruchy.size >= 4, 'ciosy ' + ruchy.size); assert.ok(boki > 3, 'krążenie ' + boki);
+});

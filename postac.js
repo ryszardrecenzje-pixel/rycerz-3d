@@ -287,6 +287,8 @@ export function animuj(p, a, dt) {
   if (p.uciete.has('lokiecP')) { c.rPx = -0.2 + sin(p.czas * 14) * 0.12; c.rLx = -1; c.rLy = -0.7; c.lL = -1.3; c.tx = 0.3; } if (p.uciete.has('lokiecL')) { c.rLx = -0.3 + sin(p.czas * 14) * 0.12; c.tx = 0.2; }
   const poziom = p.typ === 'wlocznia'; if (poziom) { c.rPx = -0.15 + s * 0.2 * k; c.lP = -1.35; }
   let przed = 0, po = 0; if (a.rodzaj) { przed = gladko(a.t); po = a.t > 1 ? gladko((a.t - 1) * 1.15) : 0; }
+  // Postawa bojowa: broń w górze, bark z przodu, lekkie kołysanie.
+  if (a.garda && !a.rodzaj) { const q = sin(p.czas * 2.7) * 0.05; c.tx += 0.13; c.ty -= 0.3 - q; c.rPx = (poziom ? -0.35 : -0.95) + q; c.rPy = -0.15; c.lP = poziom ? -1.45 : -1.3 - q; c.dP = 0.15; c.rLx = -0.75 + q; c.lL = -1.35; }
   let anim = null; if (a.rodzaj === 'cios' || a.anim === 'oszczep') anim = poza(p, a, c); else p.nrRuchu = null;
   if (a.rodzaj === 'blok') { c.rLx = -0.95; c.rLy = -0.72; c.rLz = 0.05; c.lL = -1.15; c.tx = 0.16; c.ty = -0.12; c.rPx = 0.1; c.lP = -1.5; c.gx = 0.02; if (!p.tarcza) { c.rPx = -1.25; c.rPy = 0.5; c.lP = -1.1; c.dP = 0.4; } }
   if (a.rodzaj === 'kop') { const q = gladko(a.t) * (1 - po); c.tx = -0.3 * q; c.rPz = -0.5; c.rLz = 0.4; }

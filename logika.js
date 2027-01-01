@@ -1,5 +1,5 @@
 // Zasady gry bez grafiki. Kąt 0 patrzy w stronę +z, kierunek = (sin kąt, cos kąt).
-import { ARENA, FILARY, BRAMY, RYCERZ, CEL_FALI, BRONIE, RZUT, OSZCZEP, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, SZARZA, SKOK, GARDA, CIECIE, ASYSTA, FALA, LUPY, BLOK, FIZYKA, RUCHY, COMBO, CIAG, KOPNIAK, SZAL, SERIA, BECZKI, DARY, skladFali, bossFali } from './dane.js';
+import { ARENA, FILARY, BRAMY, RYCERZ, CEL_FALI, BRONIE, RZUT, OSZCZEP, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, WALKA, SZARZA, SKOK, GARDA, CIECIE, ASYSTA, FALA, LUPY, BLOK, FIZYKA, RUCHY, COMBO, CIAG, KOPNIAK, SZAL, SERIA, BECZKI, DARY, skladFali, bossFali } from './dane.js';
 
 const { sin, cos, atan2, min, max, sqrt, abs, PI } = Math;
 const odl = (a, b) => sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
@@ -124,7 +124,7 @@ function krokFali(s, dt) {
 }
 export function dodajWroga(s, rodzaj, miejsce) {
   const w = WROGOWIE[rodzaj], b = miejsce ?? BRAMY[Math.floor(s.los() * BRAMY.length)], n = s.fala - 1;
-  const o = { ...w, id: s.id++, rodzaj, x: b.x + s.los() * 0.5, z: b.z + s.los() * 0.5, y: 0, vy: 0, lezy: 0, kat: katDo(b, s.gracz), maxHp: w.hp * (1 + FALA.hp * max(0, n)), rany: w.rany * (1 + FALA.rany * max(0, n)), odnowa: 0.6 + s.los(), atak: 0, ogluszony: 0, vx: 0, vz: 0, predkosc: 0, strona: s.los() < 0.5 ? 1 : -1, szarza: 0, doSzarzy: SZARZA.co, garda: GARDA, odslona: 0, ciosNr: 0, grozny: false };
+  const o = { ...w, id: s.id++, rodzaj, x: b.x + s.los() * 0.5, z: b.z + s.los() * 0.5, y: 0, vy: 0, lezy: 0, kat: katDo(b, s.gracz), maxHp: w.hp * (1 + FALA.hp * max(0, n)), rany: w.rany * (1 + FALA.rany * max(0, n)), odnowa: 0.6 + s.los(), atak: 0, ogluszony: 0, vx: 0, vz: 0, predkosc: 0, strona: s.los() < 0.5 ? 1 : -1, szarza: 0, doSzarzy: SZARZA.co, garda: GARDA, odslona: 0, ciosNr: 0, grozny: false, nrCiosu: Math.floor(s.los() * 9), seria: 1, bx: 0, bz: 0, cofa: 0, uskok: 0, zmiana: 0, zryw: s.los(), widzial: 0 };
   o.hp = o.maxHp;
   s.wrogowie.push(o);
   return o;
@@ -357,7 +357,7 @@ function krokWrogow(s, dt) {
     }
     if (w.brak && w.hp > 0 && (w.hp -= CIECIE.krwawienie * dt) <= 0) padl(s, w, w.kat + PI, false);
     if (w.hp <= 0) continue;
-    if (w.y > 0) { /* leci */ } else if (w.ogluszony > 0) w.ogluszony -= dt; else mysl(s, w, dt);
+    if (w.y > 0) w.bx = w.bz = 0; else if (w.ogluszony > 0) { w.ogluszony -= dt; w.bx = w.bz = 0; } else mysl(s, w, dt);
     for (const q of s.wrogowie) if (q !== w) { const o = odl(w, q), m = w.r + q.r + 0.15; if (o < m && o > 0.001) { w.x += ((w.x - q.x) / o) * (m - o) * 0.4; w.z += ((w.z - q.z) / o) * (m - o) * 0.4; } }
     const o = odl(w, g), m = w.r + g.r; if (o < m && o > 0.001) { w.x += ((w.x - g.x) / o) * (m - o); w.z += ((w.z - g.z) / o) * (m - o); }
     const x0 = w.x, z0 = w.z; odBeczek(s, w); odepchnij(w);
@@ -381,11 +381,29 @@ function mysl(s, w, dt) {
     if (o < w.r + g.r + 0.7 && !w.szarzaTrafila && g.y < 0.7) w.szarzaTrafila = zranGracza(s, w.rany * 1.2, w.kat, w, !w.boss);
     return;
   }
-  w.kat += roznica(kat, w.kat) * min(1, dt * (w.atak > 0 ? 2.5 : 9));
+  // Ruch ma rozpęd: decyzja podaje prędkość docelową, ciało dochodzi do niej stopniowo.
+  let cx = 0, cz = 0; const ruszaj = (k, v) => { cx += sin(k) * v * w.szyb; cz += cos(k) * v * w.szyb; };
+  decyduj(s, w, dt, o, kat, ruszaj);
+  const a = min(1, dt * WALKA.rozped); w.bx += (cx - w.bx) * a; w.bz += (cz - w.bz) * a;
+  if (w.szarza <= 0) { w.x += w.bx * dt; w.z += w.bz * dt; w.predkosc = sqrt(w.bx * w.bx + w.bz * w.bz); }
+}
+// Na ile metrów przed celem zaczyna się cios, skoro resztę drogi nadrobi doskok.
+const doskok = (w) => w.zamach * (1 - WALKA.odKiedy) * w.szyb * WALKA.doskok * 0.8 * w.zryw;
+function zacznijCios(s, w) {
+  w.atak = w.zamach; w.nrCiosu++; w.seria = (w.ciosow ?? 1) + (!w.twardy && w.bron !== 'luk' && s.los() < WALKA.riposta ? 1 : 0);
+  if (w.grozne && s.los() < w.grozne) { w.grozny = true; w.atak *= 1.35; s.zdarzenia.push({ typ: 'grozba', id: w.id }); }
+}
+function decyduj(s, w, dt, o, kat, ruszaj) {
+  const g = s.gracz, reka = w.bron !== 'luk';
+  // W końcówce zamachu wróg jest już rozpędzony i prawie nie skręca, więc można zejść mu z linii.
+  w.kat += roznica(kat, w.kat) * min(1, dt * (w.atak > 0 ? (reka && w.atak < w.zamach * 0.3 ? 0.8 : 4) : 9));
   if (w.atak > 0) {
+    if (reka && w.atak < w.zamach * (1 - WALKA.odKiedy) && o > w.r + g.r + 0.55) ruszaj(w.kat, WALKA.doskok);
     if ((w.atak -= dt) > 0) return;
     // Seria ciosów: kolejny pada szybciej niż pierwszy.
-    const dalej = w.ciosow > 1 && ++w.ciosNr < w.ciosow && !w.grozny; if (dalej) w.atak = w.zamach * 0.75; else { w.ciosNr = 0; w.odnowa = w.przerwa * (0.8 + s.los() * 0.5); }
+    const dalej = ++w.ciosNr < w.seria && !w.grozny;
+    if (dalej) { w.atak = w.zamach * 0.75; w.nrCiosu++; }
+    else { w.ciosNr = 0; w.odnowa = w.przerwa * (0.7 + s.los() * 0.7); w.zryw = s.los(); w.cofa = reka && s.los() < WALKA.krokWTyl ? WALKA.czasKroku : 0; if (s.los() < 0.5) w.strona *= -1; }
     s.zdarzenia.push({ typ: 'ciosWroga', id: w.id });
     if (w.bron === 'luk') wystrzel(s, { typ: 'strzala', sila: w.rany, moj: false }, { x: g.x + (s.los() - 0.5) * 0.8, y: 1.1, z: g.z + (s.los() - 0.5) * 0.8 }, 24, GRAWITACJA_STRZALY, w);
     else if (g.y < 0.7 && o < w.zasieg + g.r + 0.2 && abs(roznica(kat, w.kat)) < 1) zranGracza(s, w.rany * (w.grozny ? 1.4 : 1), kat, w, !w.grozny);
@@ -393,14 +411,22 @@ function mysl(s, w, dt) {
   }
   if (w.boss && (w.doSzarzy -= dt) <= 0 && o > 4) { w.doSzarzy = SZARZA.co; w.szarza = SZARZA.zapowiedz + SZARZA.czas; w.szarzaTrafila = false; s.zdarzenia.push({ typ: 'szarza', id: w.id }); return; }
   if (w.skok && w.odnowa <= 0 && o > 3 && o < 6.5 && w.naciera) { w.odnowa = w.przerwa + 1.2; w.szarza = SKOK.zapowiedz + SKOK.czas; w.szarzaTrafila = false; return; }
-  if (w.bron === 'luk') {
-    if (o < 6) idz(w, kat + PI, w.szyb, dt);
-    else if (o > w.zasieg) idz(w, kat, w.szyb, dt);
-    else if (w.odnowa <= 0) w.atak = w.zamach;
-    else idz(w, kat + (PI / 2) * w.strona, w.szyb * 0.35, dt);
-  } else if (!w.naciera && o < 5.5) idz(w, kat + (o < 4 ? PI : (PI / 2) * w.strona), w.szyb * 0.5, dt);
-  else if (o > w.zasieg * 0.85) idz(w, kat, w.szyb, dt);
-  else if (w.odnowa <= 0) { w.atak = w.zamach; if (w.grozne && s.los() < w.grozne) { w.grozny = true; w.atak *= 1.35; s.zdarzenia.push({ typ: 'grozba', id: w.id }); } }
+  // Zwinniejsi widzą zamach gracza i czasem odskakują.
+  const c = g.akcja;
+  if (c?.rodzaj === 'cios' && !c.wykonana && c.nr !== w.widzial && o < 3.3) { w.widzial = c.nr; if (reka && !w.twardy && !w.tarcza && s.los() < WALKA.uskok) w.uskok = WALKA.czasUskoku; }
+  if (w.uskok > 0) { w.uskok -= dt; return ruszaj(kat + PI + w.strona * 0.7, WALKA.predkoscUskoku); }
+  if (w.cofa > 0) { w.cofa -= dt; return ruszaj(kat + PI - w.strona * 0.5, 0.75); }
+  if ((w.zmiana -= dt) <= 0) { w.zmiana = 1 + s.los() * 2; if (s.los() < 0.4) w.strona *= -1; }
+  const krazy = (odstep) => { ruszaj(kat, max(-0.6, min(0.8, (o - odstep) * 1.2))); ruszaj(kat + (PI / 2) * w.strona, WALKA.krazenie); };
+  if (!reka) {
+    if (o < 6) ruszaj(kat + PI, 1);
+    else if (o > w.zasieg) ruszaj(kat, 1);
+    else if (w.odnowa <= 0) zacznijCios(s, w);
+    else ruszaj(kat + (PI / 2) * w.strona, 0.35);
+  } else if (!w.naciera && o < 5.5) krazy(WALKA.czekaj);
+  else if (w.odnowa > 0 && o < w.zasieg + WALKA.odstep + 1) krazy(w.zasieg + WALKA.odstep);
+  else if (w.odnowa <= 0 && o < w.zasieg * 0.85 + doskok(w)) zacznijCios(s, w);
+  else ruszaj(kat + w.strona * 0.35 * min(1, max(0, o - 4) / 5), 1); // z daleka nadbiega łukiem, żeby zajść z boku
 }
 
 // ---------- pociski ----------

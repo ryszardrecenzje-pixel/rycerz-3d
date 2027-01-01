@@ -56,6 +56,8 @@ export const WROGOWIE = {
   kat:     { nazwa: 'Kat z Popielnej', hp: 950, rany: 40, szyb: 3.3, r: 0.72, wys: 2.45, zasieg: 3.1, zamach: 0.75, przerwa: 1.1, bron: 'topor', punkty: 350, twardy: true, boss: true, grozne: 0.45 },
   krol:    { nazwa: 'Król Popiołów', hp: 1250, rany: 34, szyb: 4.2, r: 0.66, wys: 2.35, zasieg: 2.9, zamach: 0.45, przerwa: 0.8, bron: 'miecz', punkty: 600, twardy: true, boss: true, ciosow: 3, grozne: 0.3 },
 };
+// Sposób walki wrogów: prędkości to wielokrotność szybkości wroga, szanse 0..1, czasy w sekundach.
+export const WALKA = { rozped: 9, doskok: 1.2, odKiedy: 0.45, krazenie: 0.42, odstep: 1, czekaj: 4.3, riposta: 0.3, krokWTyl: 0.5, czasKroku: 0.4, uskok: 0.2, czasUskoku: 0.28, predkoscUskoku: 1.9 };
 export const SZARZA = { co: 6, zapowiedz: 0.8, czas: 0.9, predkosc: 14 };
 export const SKOK = { zapowiedz: 0.4, czas: 0.32, predkosc: 13 };
 export const GARDA = 3; // tyle lekkich ciosów wytrzymuje tarcza wroga; mocny cios i kopniak łamią ją od razu
