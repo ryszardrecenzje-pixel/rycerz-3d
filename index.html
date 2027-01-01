@@ -38,7 +38,7 @@
   select { font: 15px Georgia, serif; padding: 6px; background: #2a1d12; color: var(--tekst); border: 1px solid var(--zloto); }
   button { font: bold 19px Georgia, serif; padding: 11px 28px; background: #8f1f1a; color: #fff3dc; border: 1px solid var(--zloto); cursor: pointer; } button:focus-visible { outline: 3px solid #fff; }
 </style>
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=11", "./logika.js": "./logika.js?v=11", "./postac.js": "./postac.js?v=11", "./bronie.js": "./bronie.js?v=11", "./arena.js": "./arena.js?v=11", "./grafika.js": "./grafika.js?v=11", "./czastki.js": "./czastki.js?v=11", "./ruch.js": "./ruch.js?v=11", "./skany.js": "./skany.js?v=11", "./dzwiek.js": "./dzwiek.js?v=11", "./klawisze.js": "./klawisze.js?v=11", "./swiat.js": "./swiat.js?v=11", "./siec.js": "./siec.js?v=11", "./pakiet.js": "./pakiet.js?v=11", "./dekoracje.js": "./dekoracje.js?v=11" } }</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=12", "./logika.js": "./logika.js?v=12", "./postac.js": "./postac.js?v=12", "./bronie.js": "./bronie.js?v=12", "./arena.js": "./arena.js?v=12", "./grafika.js": "./grafika.js?v=12", "./czastki.js": "./czastki.js?v=12", "./ruch.js": "./ruch.js?v=12", "./skany.js": "./skany.js?v=12", "./dzwiek.js": "./dzwiek.js?v=12", "./klawisze.js": "./klawisze.js?v=12", "./swiat.js": "./swiat.js?v=12", "./siec.js": "./siec.js?v=12", "./pakiet.js": "./pakiet.js?v=12", "./dekoracje.js": "./dekoracje.js?v=12" } }</script>
 </head>
 <body>
 <div class="hud" id="szal"><b></b><div class="pasek"><i></i></div></div>
@@ -58,7 +58,7 @@
   <h1 id="tytul">Arena Rycerza</h1>
   <p id="opis">Stoisz sam pośrodku areny. Podnieś broń, przetrwaj 15 fal i pokonaj Króla Popiołów, by zdobyć koronę.</p>
   <p>Rycerz sam zwraca się do wroga. Ciosy i uniki zużywają kondycję (zielony pasek). Tarcza podniesiona tuż przed ciosem go odbija i odsłania wroga. Beczki wybuchają, kolce, ogień i wahadła ranią każdego, także wrogów, a mur chroni przed ciosem i strzałą.</p>
-  <div id="razem"><b>Gra ze znajomym</b> <button id="stworz">Zaproś znajomego</button> <span id="dolaczanie">albo <input id="kod" maxlength="8" size="12" placeholder="kod" autocomplete="off" spellcheck="false" aria-label="Kod zaproszenia"> <button id="dolacz">Dołącz</button></span> <span id="zaproszenie" hidden>Kod: <b></b> <button id="kopiuj">Kopiuj link</button></span> <button id="rozlacz" hidden>Zakończ wspólną grę</button> <span id="razemInfo" role="status"></span><br><small>Obie osoby logują się kontem Google. Komputery łączą się bezpośrednio, więc widzą nawzajem swój adres IP.</small></div>
+  <div id="razem"><b>Gra ze znajomym</b> <button id="stworz">Zaproś znajomego</button> <span id="dolaczanie">albo <input id="kod" maxlength="8" size="12" placeholder="kod" autocomplete="off" spellcheck="false" aria-label="Kod zaproszenia"> <button id="dolacz">Dołącz</button></span> <span id="zaproszenie" hidden>Kod: <b></b> <button id="kopiuj">Kopiuj link</button></span> <button id="rozlacz" hidden>Zakończ wspólną grę</button> <span id="razemInfo" role="status"></span><br><small>Obie osoby logują się kontem Google. Komputery zwykle łączą się bezpośrednio, więc widzą nawzajem swój adres IP.</small></div>
   <b>Sterowanie</b> <small id="klawiszeInfo" role="status"></small>
   <div id="klawisze"></div>
   <p><small>Mysz obraca kamerę, kółko zmienia broń, Esc to pauza.</small> <button id="klawiszeReset">Przywróć domyślne</button></p>
@@ -66,6 +66,6 @@
   <div id="ciosy"><div><kbd data-k="atak atak atak atak"></kbd> seria z obrotem</div><div><kbd data-k="atak mocny"></kbd> przeszycie</div><div><kbd data-k="atak atak mocny"></kbd> podrzut, bij dalej w locie</div><div><kbd data-k="atak atak atak mocny"></kbd> wir śmierci</div><div><kbd data-k="atak atak kop"></kbd> kop z obrotu</div><div><kbd data-k="skok atak"></kbd> grom z nieba</div><div><kbd data-k="unik atak"></kbd> cios z uniku</div></div>
   <div id="dol"><button id="graj">Wejdź na arenę</button> <label>Grafika: <select id="grafika"><option value="auto">automatyczna</option><option value="ultra">ultra (mocna karta)</option><option value="szybka">szybka</option></select></label> <span id="rekord"></span></div>
 </div></div>
-<script type="module" src="gra.js?v=11"></script>
+<script type="module" src="gra.js?v=12"></script>
 </body>
 </html>

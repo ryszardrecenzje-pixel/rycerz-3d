@@ -20,7 +20,7 @@ export function czytajWe(t) {
 export function wezWejscia(k) {
   if (k.we.length > 40) k.we.splice(0, k.we.length - 10);
   if (!k.we.length) return ++k.pusto < 15 ? [] : [{}];
-  k.pusto = 0; const q = k.we.splice(0, k.we.length > 4 ? 2 : 1); k.ack = q.at(-1).n; return q.map((x) => x.we);
+  k.pusto = 0; const q = k.we.splice(0, k.we.length > (k.zapas ?? 4) ? 2 : 1); k.ack = q.at(-1).n; return q.map((x) => x.we);
 }
 export function dodajWejscia(k, d) { lista(d.l, 60).forEach((t, i) => { const we = czytajWe(t), n = l(d.n, -1) + i; if (we && n > (k.we.at(-1)?.n ?? k.ack)) k.we.push({ n, we }); }); }
 
@@ -48,9 +48,12 @@ export function czytajStan(d) {
     pulapki: PULAPKI.map((p, i) => ({ ...p, stan: l(d.t?.[i]?.[0]), t: l(d.t?.[i]?.[1]) })), zdarzenia: lista(d.e, 200).filter((e) => e && typeof e.typ === 'string') };
 }
 
+// Serwer zapasowy nie przyjmuje dłuższych wiadomości niż 14 000 znaków. Nadmiar zdarzeń zostaje na następny raz; zwraca [tekst, ile zdarzeń weszło].
+export function zmiesc(s, o, limit = 13500) { let ile = o.zdarzenia.length; for (;;) { const t = pakujStan(s, { ...o, zdarzenia: o.zdarzenia.slice(0, ile) }); if (t.length < limit || !ile) return [t, ile]; ile >>= 1; } }
+
 // ---------- gość: płynny obraz i przewidywanie własnego ruchu ----------
-const PLYNNE = ['x', 'y', 'z', 'kat', 'atak'], CZAS = 0.05;
-// Obraz przychodzi 30 razy na sekundę. Postacie dochodzą do nowego miejsca przez CZAS, zamiast przeskakiwać.
+const PLYNNE = ['x', 'y', 'z', 'kat', 'atak'];
+// Obraz przychodzi 30 razy na sekundę, a przez serwer 8. Postacie dochodzą do nowego miejsca przez czas, zamiast przeskakiwać.
 function plynnie(stary, nowy) {
   if (!stary || hypot(stary.x - nowy.x, stary.z - nowy.z) > 4) return nowy;
   nowy.od = PLYNNE.map((k) => stary[k] ?? 0); nowy.do = PLYNNE.map((k) => nowy[k] ?? 0); nowy.u = 0;
@@ -64,9 +67,9 @@ export function wpiszStan(s, d, historia, dt) {
   while (historia[0]?.n <= ack) historia.shift();
   for (const h of historia) przewiduj(s, dt, h.we);
 }
-export function plyn(s, dt) {
+export function plyn(s, dt, czas = 0.05) {
   s.czas += dt; s.licznik -= dt;
-  for (const o of [s.gracze[0], ...s.wrogowie]) if (o.u < 1) { o.u = min(1, o.u + dt / CZAS); PLYNNE.forEach((k, i) => { o[k] = o.od[i] + (o.do[i] - o.od[i]) * o.u; }); }
+  for (const o of [s.gracze[0], ...s.wrogowie]) if (o.u < 1) { o.u = min(1, o.u + dt / czas); PLYNNE.forEach((k, i) => { o[k] = o.od[i] + (o.do[i] - o.od[i]) * o.u; }); }
   const g = s.gracze[0]; if (g.akcja) g.akcja.t += dt; if (g.unik > 0) g.unik = max(0.001, g.unik - dt);
   for (const p of s.pociski) { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vy -= p.graw * dt; }
 }

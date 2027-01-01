@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu, celZPomoca, namierz, wybierzDar, dodajGracza, przewiduj } from './logika.js';
-import { pakujWe, czytajWe, wezWejscia, dodajWejscia, pakujStan, czytajStan, wpiszStan, plyn } from './pakiet.js';
+import { pakujWe, czytajWe, wezWejscia, dodajWejscia, pakujStan, zmiesc, czytajStan, wpiszStan, plyn } from './pakiet.js';
 import { domyslne, przypisz, odczytaj, akcjaKodu, zajety } from './klawisze.js';
 import { PRZESZKODY, PULAPKI, DZIELNICE, przeszkodaW, zaslona, wPulapce, odsun } from './swiat.js';
 import { BECZKI, BRAMY, PULAPKA, ARENA, FILARY, BRONIE, DARY, skladFali } from './dane.js';
@@ -265,20 +265,25 @@ test('we dwoje: wrogowie dzielą się między rycerzy, każdy dostaje własny da
   s.dary = ['sila', 'zdrowie', 'krew']; wybierzDar(s, 0); wybierzDar(s, 0); assert.ok(s.dary); assert.ok(Math.abs(s.gracz.mod.rany - 1.18) < 1e-9); wybierzDar(s, 2, k); assert.equal(s.dary, null); assert.equal(k.mod.kradziez, 5);
   assert.ok(skladFali(6, 2).length > skladFali(6).length);
 });
-test('sieć: gość z opóźnieniem widzi siebie tam, gdzie gospodarz', () => {
-  const s = nowySwiat(ziarno(9)), q = nowySwiat(ziarno(9)), kol = { we: [], ack: 0, pusto: 0 }, historia = [], doG = [], odG = []; dodajGracza(s); s.licznik = 0.2; for (const g of s.gracze) g.hp = g.hpMax = 1e6;
+for (const wolna of [false, true]) test(`sieć${wolna ? ' przez serwer' : ''}: gość z opóźnieniem widzi siebie tam, gdzie gospodarz`, () => {
+  const co = wolna ? 8 : 2, zwloka = wolna ? 9 : 5; let paczka = [];
+  const s = nowySwiat(ziarno(9)), q = nowySwiat(ziarno(9)), kol = { we: [], ack: 0, pusto: 0, zapas: wolna ? 14 : 4 }, historia = [], doG = [], odG = []; dodajGracza(s); s.licznik = 0.2; for (const g of s.gracze) g.hp = g.hpMax = 1e6;
   wpiszStan(q, czytajStan(JSON.parse(pakujStan(s, { ack: 0, gra: 1, stoi: '', zdarzenia: [] }))), historia, DT);
-  let n = 0, naj = 0, zd = [], smierci = 0; const poz = [];
+  let n = 0, naj = 0, zd = [], trafienia = 0; const poz = [];
   for (let i = 0; i < 1500; i++) {
     const t = pakujWe({ dx: Math.sin(i / 60), dz: Math.cos(i / 47), kat: i / 50, cel: { x: 0, y: 1, z: 0 }, atak: i % 9 === 0, unik: i % 140 === 0, skok: i % 200 === 50, miejsce: 0 }), we = czytajWe(t);
-    n++; historia.push({ n, we }); przewiduj(q, DT, we); poz[n] = [q.gracz.x, q.gracz.z]; doG.push([i + 4 + (i % 7), { n, l: [t] }]); plyn(q, DT);
+    n++; historia.push({ n, we }); przewiduj(q, DT, we); poz[n] = [q.gracz.x, q.gracz.z]; paczka.push(t); if (!wolna || paczka.length === 8) { doG.push([i + zwloka - 1 + (i % 7), { n: n - paczka.length + 1, l: paczka }]); paczka = []; } plyn(q, DT, wolna ? 0.16 : 0.05);
     while (doG[0]?.[0] <= i) dodajWejscia(kol, doG.shift()[1]);
-    krok(s, DT, {}, wezWejscia(kol)); zd.push(...s.zdarzenia); smierci += s.zdarzenia.filter((e) => e.typ === 'smierc').length;
-    if (i % 2) { odG.push([i + 5, pakujStan(s, { ack: kol.ack, gra: 1, stoi: '', zdarzenia: zd })]); zd = []; }
+    krok(s, DT, {}, wezWejscia(kol)); zd.push(...s.zdarzenia); trafienia += s.zdarzenia.filter((e) => e.typ === 'trafienie').length;
+    if (i % co === 1) { odG.push([i + zwloka, pakujStan(s, { ack: kol.ack, gra: 1, stoi: '', zdarzenia: zd })]); zd = []; }
     if (kol.ack) naj = Math.max(naj, Math.hypot(poz[kol.ack][0] - s.gracze[1].x, poz[kol.ack][1] - s.gracze[1].z));
     while (odG[0]?.[0] <= i) wpiszStan(q, czytajStan(JSON.parse(odG.shift()[1])), historia, DT);
   }
-  assert.ok(naj < 0.6, `rozjazd ${naj}`); assert.ok(historia.length < 30); assert.ok(smierci > 0); assert.equal(q.wrogowie.length > 0, true); assert.ok(pakujStan(s, { ack: 0, gra: 1, stoi: '', zdarzenia: [] }).length < 9000);
+  assert.ok(naj < 0.6, `rozjazd ${naj}`); assert.ok(historia.length < (wolna ? 60 : 30), String(historia.length)); assert.ok(trafienia > 0); assert.equal(q.wrogowie.length > 0, true); assert.ok(pakujStan(s, { ack: 0, gra: 1, stoi: '', zdarzenia: [] }).length < 9000);
+});
+test('sieć: za długa wiadomość dzieli zdarzenia', () => {
+  const s = nowySwiat(ziarno(1)); dodajGracza(s); const zd = Array.from({ length: 180 }, (_, i) => ({ typ: 'trafienie', x: i, y: 1.2345, z: 2.3456, kat: 1.2345, bron: 'miecz', ile: 20.1234, id: i })), [t, ile] = zmiesc(s, { ack: 0, gra: 1, stoi: '', zdarzenia: zd });
+  assert.ok(t.length < 13500 && ile > 20 && ile < 180); assert.equal(JSON.parse(t).e.length, ile);
 });
 test('sieć: śmieci z cudzego komputera nie psują gry', () => {
   for (const d of [null, 5, {}, { r: 'stan' }, { r: 'stan', g: [1] }]) assert.equal(czytajStan(d), null);

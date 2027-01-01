@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PRZESZKODY, PULAPKI, odsun, przeszkodaW } from './swiat.js';
 import { ARENA, BRONIE, RYCERZ, WROGOWIE, CEL_FALI, SZARZA, DARY, pogodaFali } from './dane.js';
 import { nowySwiat, krok, bronGracza, najblizszaBron, celZPomoca, namierz, wybierzDar, dodajGracza, usunGracza, przewiduj } from './logika.js';
-import { pakujWe, czytajWe, wezWejscia, dodajWejscia, pakujStan, czytajStan, wpiszStan, plyn } from './pakiet.js';
+import { pakujWe, czytajWe, wezWejscia, dodajWejscia, zmiesc, czytajStan, wpiszStan, plyn } from './pakiet.js';
 import { siec, na, wyslij, stworz, dolacz, zakoncz, DOBRY_KOD } from './siec.js';
 import { postac, trzymaj, animuj, odetnij, KREW, PLUSK } from './postac.js';
 import { modelBroni } from './bronie.js';
@@ -362,15 +362,15 @@ function naCoCzekam() {
   return !kolega.wszedl || !gra ? '' : kolega.pauza ? 'Znajomy zatrzymał grę' : naWybor() && s.gracz.wybral ? 'Znajomy wybiera dar' : '';
 }
 function zglosPauze() { if (!siec.polaczona) return; if (siec.gosc) { if (wSwiecie) wyslij({ r: 'pauza', v: gra ? 0 : 1 }); } else if (kolega.wszedl) nadaj(performance.now()); }
-function nadaj(teraz) { nadano = teraz; if (wyslij(pakujStan(s, { ack: kolega.ack, gra: nrGry, stoi: gra ? '' : 'pauza', zdarzenia: doWyslania }))) doWyslania = []; else if (doWyslania.length > 190) doWyslania.splice(0, 60); }
+function nadaj(teraz) { nadano = teraz; const [t, ile] = zmiesc(s, { ack: kolega.ack, gra: nrGry, stoi: gra ? '' : 'pauza', zdarzenia: doWyslania }); if (wyslij(t)) doWyslania.splice(0, ile); else if (doWyslania.length > 190) doWyslania.splice(0, 60); }
 function krokGoscia(dt, rusza) {
   if (!wSwiecie) return;
   for (const k in blad) blad[k] *= Math.exp(-dt * 12);
   if (rusza && graGospodarza) {
-    zapas += dt; plyn(s, dt);
+    zapas += dt; plyn(s, dt, siec.wolna ? 0.16 : 0.05);
     while (zapas >= KROK) { zapas -= KROK; const t = pakujWe(wejscie(KROK)), we = czytajWe(t); if (!we) continue; nrWejscia++; if (s.gracz.hp > 0) przewiduj(s, KROK, we); else s.zdarzenia = []; historia.push({ n: nrWejscia, we }); doPaczki.push(t); poKroku(); for (const e of s.zdarzenia) if (PRZEWIDZIANE.has(e.typ)) reaguj(e); }
   }
-  if (doPaczki.length > 1 && wyslij({ r: 'we', n: nrWejscia - doPaczki.length + 1, l: doPaczki })) doPaczki = []; else if (doPaczki.length > 60) doPaczki.shift();
+  if (doPaczki.length > (siec.wolna ? 7 : 1) && wyslij({ r: 'we', n: nrWejscia - doPaczki.length + 1, l: doPaczki })) doPaczki = []; else if (doPaczki.length > 60) doPaczki.shift();
   if (naWybor() && !s.gracz.wybral && wybranoPo !== s.fala) { if (!wybor && gra) pokazDary(); } else if (wybor) { wybor = false; $('#dary').hidden = true; }
 }
 function odGospodarza(d) {
@@ -380,9 +380,10 @@ function odGospodarza(d) {
   stoiGospodarz = st.stoi;
   for (const e of st.zdarzenia) if (!(e.g === 1 && PRZEWIDZIANE.has(e.typ))) reaguj(e);
 }
+na.zapas = () => razemInfo('Sieć blokuje połączenie bezpośrednie. Łączę przez serwer…');
 na.polaczono = () => {
   if (siec.gosc) { wSwiecie = false; graGospodarza = 0; menu('Jesteście połączeni', 'Walczysz u boku znajomego w zielonej zbroi. Gdy jeden padnie, drugi może go podnieść, stojąc przy nim 3 sekundy.', 'Wejdź na arenę'); }
-  else Object.assign(kolega, { wszedl: false, pauza: true, we: [], ack: 0, pusto: 0 });
+  else Object.assign(kolega, { wszedl: false, pauza: true, we: [], ack: 0, pusto: 0, zapas: siec.wolna ? 14 : 4 });
   pokazRazem();
 };
 na.wiadomosc = (d) => {
@@ -401,7 +402,7 @@ function koniecGoscia(powod) { wSwiecie = false; gra = false; wybor = false; $('
 const razemInfo = (t) => { $('#razemInfo').textContent = t; }, poleKod = $('#kod'); { const k = /[#&]gra=([A-Za-z0-9]{8})\b/.exec(location.hash)?.[1]?.toUpperCase(); if (DOBRY_KOD.test(k)) { poleKod.value = k; razemInfo('Masz zaproszenie. Kliknij „Dołącz”.'); } }
 function pokazRazem(info) {
   const j = siec.jest; $('#stworz').hidden = $('#dolaczanie').hidden = j; $('#rozlacz').hidden = !j; $('#zaproszenie').hidden = !j || siec.gosc; $('#zaproszenie b').textContent = siec.kod;
-  razemInfo(info ?? (!j ? '' : siec.gosc ? (siec.polaczona ? 'Połączono ze znajomym.' : 'Łączę z gospodarzem…') : siec.polaczona ? 'Znajomy dołączył. Wejdź na arenę!' : 'Wyślij kod znajomemu. Możesz już wejść na arenę, dołączy w trakcie.'));
+  razemInfo(info ?? (!j ? '' : siec.gosc ? (siec.polaczona ? (siec.wolna ? 'Połączono przez serwer. Wrogowie mogą reagować z małym opóźnieniem.' : 'Połączono ze znajomym.') : 'Łączę z gospodarzem…') : siec.polaczona ? 'Znajomy dołączył. Wejdź na arenę!' : 'Wyślij kod znajomemu. Możesz już wejść na arenę, dołączy w trakcie.'));
 }
 async function sprobuj(co, opis) { const g = [$('#stworz'), $('#dolacz')]; for (const b of g) b.disabled = true; razemInfo(opis); try { await co(); pokazRazem(); } catch (b) { pokazRazem(b.message); } for (const b of g) b.disabled = false; }
 $('#stworz').addEventListener('click', () => sprobuj(stworz, 'Tworzę zaproszenie…'));
@@ -429,7 +430,7 @@ function klatka(teraz) {
     if (zatrzymanie > 0) zatrzymanie -= dt; else zapas += dt * tempo; tempo = min(1, tempo + dt * 0.55);
     while (zapas >= KROK) { zapas -= KROK; krok(s, KROK, wejscie(KROK), kolega.wszedl ? wezWejscia(kolega) : []); poKroku(); for (const e of s.zdarzenia) reaguj(e); if (kolega.wszedl) doWyslania.push(...s.zdarzenia); if (s.dary && s.licznik < 5.4) { pokazDary(); break; } }
   }
-  if (kolega.wszedl && teraz - nadano > (rusza ? 30 : 250)) nadaj(teraz);
+  if (kolega.wszedl && teraz - nadano > (rusza ? 30 : 250) * (siec.wolna ? 4 : 1)) nadaj(teraz);
   const d = rusza ? dt * tempo : 0; synchronizuj(d);
   if (!gra && s.czas === 0) { kamera.position.set(sin(czas * 0.12) * 7, 2.4, cos(czas * 0.12) * 7); kamera.lookAt(0, 1.1, 0); animuj(rycerz, { v: 0 }, dt); } else ustawKamere(max(d, 0.001));
   if (d > 0) krokKrwi(d);
