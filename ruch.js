@@ -1,6 +1,6 @@
 // Ruch ciała: krzywe ciosów, kroki ze stopami przyklejonymi do ziemi i ragdoll po śmierci.
 import * as THREE from 'three';
-import { ARENA, FILARY } from './dane.js';
+import { odsun } from './swiat.js';
 const { PI, sin, cos, min, max, abs, sqrt, acos, asin, atan2, hypot, random, floor } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), gladko = (t) => { t = max(0, min(1, t)); return t * t * (3 - 2 * t); };
 
 // Pozy: [zamach, trafienie, dobieg]. ty/tx/tz: skręt i pochylenie tułowia, rP*: prawe ramię, lP: łokieć, dP: nadgarstek, rL*/lL: lewa ręka.
@@ -96,7 +96,7 @@ export function krokRagdolla(p, dt) {
       for (const [a, b, d, tylkoMin] of R.wz) { X.subVectors(b.p, a.p); const l = X.length() || 1e-6; if (tylkoMin && l >= d) continue; X.multiplyScalar(((l - d) / l) * 0.5); a.p.add(X); b.p.sub(X); }
       for (const q of Object.values(R.pt)) {
         if (q.p.y < q.r) { q.p.y = q.r; if (it === 0) { if (q.s.y - q.r > 0.02 && !R.uderzyl) R.uderzyl = true; q.s.x += (q.p.x - q.s.x) * 0.35; q.s.z += (q.p.z - q.s.z) * 0.35; q.s.y = q.p.y + (q.p.y - q.s.y) * 0.05; } }
-        const l = hypot(q.p.x, q.p.z), m = ARENA - q.r; if (l > m) { q.p.x *= m / l; q.p.z *= m / l; } for (const f of FILARY) { const dx = q.p.x - f.x, dz = q.p.z - f.z, o = hypot(dx, dz), k = f.r + q.r; if (o < k && o > 0.001) { q.p.x = f.x + (dx / o) * k; q.p.z = f.z + (dz / o) * k; } }
+        odsun(q.p, q.r);
       }
     }
   }

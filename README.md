@@ -13,6 +13,7 @@ Graj: https://ryszardrecenzje-pixel.github.io/rycerz-3d/
 - `dane.js`: wszystkie liczby do balansu, wrogowie, bronie, dary
 - `logika.js`: zasady gry bez grafiki
 - `gra.js`: sterowanie, kamera, efekty, interfejs
+- `swiat.js`: plan areny, przeszkody, pułapki, kolizje i szukanie drogi; `dekoracje.js`: ich wygląd
 - `klawisze.js`: przypisanie przycisków do akcji, zmieniane przez gracza w menu
 - `grafika.js`: materiały, niebo i pogoda, obraz HDR
 - `postac.js`: postacie, fizyka pancerza i tkanin, odcinanie

@@ -1,5 +1,5 @@
 // Wszystkie liczby do balansu. Odległości w metrach, czas w sekundach.
-export const ARENA = 22;
+export const ARENA = 38;
 export const FILARY = Array.from({ length: 6 }, (_, i) => ({ x: Math.sin((i * Math.PI) / 3 + 0.5) * 11.5, z: Math.cos((i * Math.PI) / 3 + 0.5) * 11.5, r: 0.95 }));
 export const BRAMY = [0, 1, 2, 3].map((i) => ({ x: Math.sin((i * Math.PI) / 2) * (ARENA - 1), z: Math.cos((i * Math.PI) / 2) * (ARENA - 1) }));
 
@@ -27,7 +27,7 @@ export const BLOK = { parowanie: 0.22, kat: 1.25, koszt: 1.15, odslona: 1.4, pre
 export const KOPNIAK = { rany: 8, zasieg: 1.7, luk: 0.9, zamach: 0.16, czas: 0.44, odrzut: 13, ogluszenie: 0.7, koszt: 14, oMur: 24 };
 export const SZAL = { czas: 7, rany: 1.6, tempo: 1.35, leczy: 3, zaRany: 0.16, zaZabicie: 7 };
 export const SERIA = { czas: 4, premia: 0.05, max: 20 };
-export const BECZKI = { ile: 4, zasieg: 3.4, rany: 95, graczowi: 30, lont: 0.55, r: 0.42 };
+export const BECZKI = { gdzie: [[9.9, 10.6], [10.6, -9.9], [-9.9, -10.6], [-10.6, 9.9], [21.4, 19.6], [23.6, -22.8], [-15.4, -23.6], [-16.6, 19.8]], zasieg: 3.4, rany: 95, graczowi: 30, lont: 0.55, r: 0.42 };
 export const CEL_FALI = 15; // po tylu falach zdobywasz koronę, potem grasz o rekord
 
 // luk: połowa kąta ciosu; zamach: czas do trafienia; czas: cały cios
@@ -58,13 +58,15 @@ export const WROGOWIE = {
 };
 // Sposób walki wrogów: prędkości to wielokrotność szybkości wroga, szanse 0..1, czasy w sekundach.
 export const WALKA = { rozped: 9, doskok: 1.2, odKiedy: 0.45, krazenie: 0.42, odstep: 1, czekaj: 4.3, riposta: 0.3, krokWTyl: 0.5, czasKroku: 0.4, uskok: 0.2, czasUskoku: 0.28, predkoscUskoku: 1.9 };
+// Pułapki ranią każdego. wrog: obrażenia zadawane wrogom, boss dostaje ulamekBossa z nich.
+export const PULAPKA = { ulamekBossa: 0.35, kolce: { gracz: 20, wrog: 60, zwloka: 0.55, czas: 0.9, odnowa: 1.8 }, ogien: { gracz: 9, wrog: 24, okres: 6, czas: 1.5, ostrzega: 0.9, co: 0.4 }, wahadlo: { gracz: 30, wrog: 95, tempo: 2.1, wychyl: 1.1, ramie: 2.5, odrzut: 11 }, bagno: 0.5 };
 export const SZARZA = { co: 6, zapowiedz: 0.8, czas: 0.9, predkosc: 14 };
 export const SKOK = { zapowiedz: 0.4, czas: 0.32, predkosc: 13 };
 export const GARDA = 3; // tyle lekkich ciosów wytrzymuje tarcza wroga; mocny cios i kopniak łamią ją od razu
 // Miecz (cięty lub rzucony) może odciąć rękę osłabionemu wrogowi; śmiertelne cięcie zawsze coś odcina.
 export const CIECIE = { ponizej: 0.6, szansa: 0.45, krwawienie: 6, rany: 0.4, zasieg: 1.5 };
 export const ASYSTA = { kat: 0.16, zasieg: 9 }; // o ile radianów celownik może minąć wroga
-export const FALA = { przerwa: 7, naraz: 9, coBoss: 5, hp: 0.08, rany: 0.05, leczenie: 20 };
+export const FALA = { przerwa: 11, naraz: 9, coBoss: 5, hp: 0.08, rany: 0.05, leczenie: 20 };
 export const LUPY = { bron: 0.35, mikstura: 0.14, leczy: 30, strzaly: 4, limitBroni: 10 };
 
 const BOSSOWIE = ['czarny', 'kat', 'krol'];

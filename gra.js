@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ARENA, FILARY, BRONIE, RYCERZ, WROGOWIE, CEL_FALI, SZARZA, DARY, pogodaFali } from './dane.js';
+import { PRZESZKODY, PULAPKI, odsun, przeszkodaW } from './swiat.js';
+import { ARENA, BRONIE, RYCERZ, WROGOWIE, CEL_FALI, SZARZA, DARY, pogodaFali } from './dane.js';
 import { nowySwiat, krok, bronGracza, najblizszaBron, celZPomoca, namierz, wybierzDar } from './logika.js';
 import { postac, trzymaj, animuj, odetnij, KREW, PLUSK } from './postac.js';
 import { modelBroni } from './bronie.js';
@@ -138,7 +139,7 @@ function krokKrwi(d) {
   for (const q of kawalki) {
     q.t += d; const o = q.o.position; if (q.lezy) continue;
     q.vy -= 9.8 * d; o.x += q.vx * d; o.y += q.vy * d; o.z += q.vz * d; q.o.rotateOnWorldAxis(q.os, q.w * d);
-    const R = Math.hypot(o.x, o.z); if (R > ARENA - 0.3) { o.x *= (ARENA - 0.3) / R; o.z *= (ARENA - 0.3) / R; q.vx *= -0.3; q.vz *= -0.3; }
+    const R = Math.hypot(o.x, o.z); if (R > ARENA - 0.3) { o.x *= (ARENA - 0.3) / R; o.z *= (ARENA - 0.3) / R; q.vx *= -0.3; q.vz *= -0.3; } odsun(o, q.r, o.y);
     if (o.y < q.r) { o.y = q.r; if (q.vy < -1 && !q.deska) plama(o.x, o.z, 0.1 + Math.random() * 0.12); q.vy *= -0.32; q.vx *= 0.6; q.vz *= 0.6; q.w *= 0.55; if (Math.abs(q.vy) < 0.35) { q.lezy = true; v1.set(0, 1, 0).applyQuaternion(q.o.quaternion); if (!q.glowa) { qt.setFromUnitVectors(v1, v2.set(v1.x, 0, v1.z).normalize()); q.o.quaternion.premultiply(qt); } if (!q.deska) plama(o.x, o.z, 0.24, 2); } }
   }
   while (kawalki.length > 44) scena.remove(kawalki.shift().o);
@@ -178,7 +179,12 @@ function reaguj(e) {
   if (e.typ === 'bol') { wstrzas = 0.2; rycerz.szarpniecie = 7; rycerz.krew.value = min(0.85, rycerz.krew.value + 0.08); tryskaj(s.gracz.x, 1.25, s.gracz.z, e.kat, 24, 2.2); bol = 1; dzwiek.graj('bol'); }
   if (e.typ === 'uderzenie') { czastki.kurz(e.x, e.z, 3, 0.8, 0.25); czastki.iskry(e.x, e.y, e.z, 6, 3); }
   if (e.typ === 'fala') { komunikat(e.boss ? `Fala ${e.nr}: ${e.boss}` : `Fala ${e.nr}`, e.boss ? 4000 : 2600); dzwiek.graj('rog'); niebo.ustaw(pogodaFali(e.nr)); zapal = max(zapal, 0.8); }
-  if (e.typ === 'poFali') { zapal = 1; komunikat(e.korona ? 'Korona jest Twoja! Walcz dalej o rekord.' : `Fala ${e.nr} pokonana`, e.korona ? 6000 : 2600); zapiszRekord(); }
+  if (e.typ === 'poFali') { zapal = 1; komunikat(e.korona ? 'Korona jest Twoja! Walcz dalej o rekord.' : `Fala ${e.nr} pokonana. Zaopatrzenie: ${e.gdzie}`, e.korona ? 6000 : 4500); zapiszRekord(); }
+  if (e.typ === 'pulapka' && Math.hypot(e.x - s.gracz.x, e.z - s.gracz.z) < 15) {
+    if (e.co === 'kolce') { if (e.stan === 1) dzwiek.graj('trzask'); if (e.stan === 2) { dzwiek.graj('kolce'); czastki.kurz(e.x, e.z, 12, 2, 0.5); } }
+    if (e.co === 'ogien' && e.stan === 2) { dzwiek.graj('plomien'); czastki.iskry(e.x, 0.4, e.z, 30, 5); blyskW.position.set(e.x, 1.2, e.z); blyskW.intensity = max(blyskW.intensity, 90); } if (e.co === 'wahadlo') dzwiek.graj('zamach', true);
+    podpowiedz(e.co, { kolce: 'Kolce: po trzasku masz pół sekundy', ogien: 'Palenisko żarzy się przed wybuchem ognia', wahadlo: 'Wahadło: przebiegnij tuż za ostrzem' }[e.co]);
+  }
   if (e.typ === 'zebrano') komunikat(`${BRONIE[e.co]?.nazwa ?? NAZWY[e.co]}${e.ile > 1 ? ` +${e.ile}` : ''}`, 900);
   if (e.typ === 'brakStrzal') komunikat('Brak strzał! Rzuć łukiem albo zmień broń.', 1400);
   if (e.typ === 'koniec') { zapiszRekord(); setTimeout(() => { gra = false; document.exitPointerLock?.(); menu('Poległeś', `Dotarłeś do fali ${s.fala}. Pokonani: ${s.pokonani}. Punkty: ${Math.round(s.punkty)}.${s.fala > CEL_FALI ? ' Korona była Twoja!' : ''}`, 'Walcz od nowa'); }, 1700); }
@@ -245,10 +251,12 @@ function ustawKamere(dt) {
   const g = s.gracz, k = promien.set(sin(yaw) * cos(pochyl), sin(pochyl), cos(yaw) * cos(pochyl)), napiety = g.naciag > 0 ? 1 : 0, d = 3.3 - napiety * 1.1;
   let x = g.x - k.x * d - cos(yaw) * 0.75, z = g.z - k.z * d + sin(yaw) * 0.75, y = max(0.35, 1.95 - k.y * d) + g.y * 0.55;
   const r = Math.hypot(x, z), m = ARENA - 0.1; if (r > m) { x *= m / r; z *= m / r; y += (r - m) * 0.35; }
-  // Filar między rycerzem a kamerą: kamera podjeżdża przed niego.
-  const ux = x - g.x, uz = z - g.z, dl = ux * ux + uz * uz; let t = 1;
-  for (const f of FILARY) { const fx = f.x - g.x, fz = f.z - g.z, p = (fx * ux + fz * uz) / dl, R = f.r + 0.35, wys = R * R - (fx * fx + fz * fz - p * p * dl); if (p > 0 && wys > 0) t = min(t, max(0.3, p - Math.sqrt(wys / dl))); }
+  // Coś stoi między rycerzem a kamerą: kamera podjeżdża przed to.
+  const ux = x - g.x, uz = z - g.z; let t = 1;
+  const zaslania = (q) => przeszkodaW(g.x + ux * q, 2.1 + (y - 2.1) * q, g.z + uz * q, 0.3);
+  for (let i = 2; i <= 16; i++) if (zaslania(i / 16)) { let a = (i - 1) / 16, b = i / 16; for (let j = 0; j < 4; j++) { const m = (a + b) / 2; if (zaslania(m)) b = m; else a = m; } t = max(0.12, a); break; }
   if (t < 1) { x = g.x + ux * t; z = g.z + uz * t; y = 2.1 + (y - 2.1) * t; }
+  niebo.sledz(g.x + sin(yaw) * 9, g.z + cos(yaw) * 9);
   kamera.position.lerp({ x, y, z }, min(1, dt * 22)); if (wstrzas > 0) { kamera.position.x += (Math.random() - 0.5) * wstrzas; kamera.position.y += (Math.random() - 0.5) * wstrzas; wstrzas = max(0, wstrzas - dt * 0.7); }
   kamera.lookAt(kamera.position.x + k.x, kamera.position.y + k.y, kamera.position.z + k.z);
   kamera.fov += (62 - napiety * 12 * g.naciag - kamera.fov) * min(1, dt * 10); kamera.updateProjectionMatrix();
@@ -256,6 +264,17 @@ function ustawKamere(dt) {
 }
 let hudStan = '';
 const html = (t) => t.replace(/[&<>]/g, (z) => `&#${z.charCodeAt(0)};`); // klawisz może mieć na sobie znak <
+
+// Minimapa: północ zawsze u góry, tło rysowane raz.
+const M = $('#mapa'), mk = M.getContext('2d'), SK = M.width / 2 / (ARENA + 1), tlo = document.createElement('canvas');
+{ tlo.width = tlo.height = M.width; const c = tlo.getContext('2d'); c.translate(M.width / 2, M.width / 2); c.scale(-SK, -SK); c.beginPath(); c.arc(0, 0, ARENA, 0, 7); c.fillStyle = '#1a130cd0'; c.fill(); c.lineWidth = 0.7; c.strokeStyle = '#e0b860'; c.stroke();
+  for (const p of PULAPKI) { c.fillStyle = { kolce: '#b5544e', ogien: '#e07b2c', wahadlo: '#c9c9d2', bagno: '#4d5a36' }[p.typ]; c.save(); c.translate(p.x, p.z); c.rotate(-(p.kat ?? 0)); if (p.typ === 'kolce') c.fillRect(-p.r, -p.r, p.r * 2, p.r * 2); else if (p.typ === 'wahadlo') c.fillRect(-p.r, -0.3, p.r * 2, 0.6); else { c.beginPath(); c.arc(0, 0, p.r, 0, 7); c.fill(); } c.restore(); }
+  c.fillStyle = '#a99c84'; for (const p of PRZESZKODY) { c.save(); c.translate(p.x, p.z); if (p.r) { c.beginPath(); c.arc(0, 0, max(0.5, p.r), 0, 7); c.fill(); } else { c.rotate(-p.kat); c.fillRect(-p.a, -p.b, p.a * 2, p.b * 2); } c.restore(); } }
+function mapa() {
+  const g = s.gracz, pkt = (o, r, k) => { mk.fillStyle = k; mk.beginPath(); mk.arc(M.width / 2 - o.x * SK, M.width / 2 - o.z * SK, r, 0, 7); mk.fill(); };
+  mk.clearRect(0, 0, M.width, M.width); mk.drawImage(tlo, 0, 0); for (const l of s.lezace) pkt(l, 3, BRONIE[l.typ] ? '#f2d16b' : l.typ === 'mikstura' ? '#ff5a78' : '#9fd0ff'); for (const b of s.beczki) pkt(b, 3, '#c4602a'); for (const w of s.wrogowie) pkt(w, w.boss ? 8 : 5, '#ff3b2f');
+  mk.save(); mk.translate(M.width / 2 - g.x * SK, M.width / 2 - g.z * SK); mk.rotate(-yaw); mk.fillStyle = '#fff'; mk.beginPath(); mk.moveTo(0, -10); mk.lineTo(6.5, 7); mk.lineTo(0, 3.5); mk.lineTo(-6.5, 7); mk.fill(); mk.restore();
+}
 
 // ---------- zmiana przycisków w menu ----------
 function pokazKlawisze(info = 'Kliknij przycisk na liście, żeby go zmienić.') {
@@ -330,6 +349,7 @@ function klatka(teraz) {
   dzwiek.tlo(zapal, niebo.stan.deszcz, gra && s.stan === 'walka', s.wrogowie.some((w) => w.boss));
   // Cienie to drugie rysowanie całej sceny; co druga klatka wystarcza i odciąża procesor.
   rysownik.shadowMap.autoUpdate = tryb === 'ultra'; if (nrKlatki++ % 2 === 0) rysownik.shadowMap.needsUpdate = true;
+  arena.pulapki(s, d || (gra ? 0 : dt), czas); if (nrKlatki % 4 === 0) mapa();
   hud(); obraz.rysuj(scena, kamera, niebo, czas, bol, s.gracz.szalCzas > 0 ? 1 : 0); requestAnimationFrame(klatka);
 }
 pokazKlawisze(); menu('Arena Rycerza', $('#opis').textContent, 'Wejdź na arenę'); requestAnimationFrame(klatka);

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu, celZPomoca, namierz, wybierzDar } from './logika.js';
 import { domyslne, przypisz, odczytaj, akcjaKodu, zajety } from './klawisze.js';
-import { ARENA, FILARY, BRONIE, DARY, skladFali } from './dane.js';
+import { PRZESZKODY, PULAPKI, DZIELNICE, przeszkodaW, zaslona, wPulapce, odsun } from './swiat.js';
+import { BECZKI, BRAMY, PULAPKA, ARENA, FILARY, BRONIE, DARY, skladFali } from './dane.js';
 
 const DT = 1 / 60, ziarno = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 function pojedynek(bronie, rodzaj = 'osilek', z = 2) {
@@ -219,4 +220,33 @@ test('własne przyciski: zajęty zamienia się miejscami, uszkodzony zapis nie p
   const czesc = odczytaj('{"kop":["KeyW","KeyW"]}'); assert.deepEqual(czesc.kop, ['KeyW', '']); assert.equal(akcjaKodu(czesc, 'KeyW'), 'kop');
   assert.ok(zajety('Escape') && zajety('ControlLeft') && zajety('F5') && !zajety('KeyF'));
   const kody = Object.values(d).flat().filter(Boolean); assert.equal(new Set(kody).size, kody.length);
+});
+
+test('plan areny: skarby, beczki, bramy, start i pułapki stoją na wolnym miejscu', () => {
+  for (const [x, z, r] of [[0, 0, 4], ...DZIELNICE.map((d) => [d.x, d.z, 0.9]), ...BECZKI.gdzie.map(([x, z]) => [x, z, 0.5]), ...BRAMY.map((b) => [b.x, b.z, 0.8]), ...PULAPKI.filter((p) => p.typ === 'kolce' || p.typ === 'ogien').map((p) => [p.x, p.z, 1])]) assert.ok(!przeszkodaW(x, 0, z, r), x + ' ' + z);
+  for (const p of PRZESZKODY) assert.ok(Math.hypot(p.x, p.z) < ARENA - 1);
+});
+
+test('wrogowie znajdują drogę do gracza w każdej dzielnicy i nie wchodzą w ściany', () => {
+  const miejsca = [...DZIELNICE.map((d) => [d.x, d.z]), [24.5, 24], [14.2, 14.2], [-25.5, -25.5], [-19, 10.5]];
+  for (const [x, z] of miejsca) for (const b of BRAMY) for (const rodzaj of ['piechur', 'osilek', 'lucznik']) {
+    const s = nowySwiat(ziarno(7)), g = s.gracz; Object.assign(s, { stan: 'walka', fala: 1, kolejka: [], lezace: [], beczki: [] }); const w = dodajWroga(s, rodzaj, b); let t = 0, doszedl = false; w.odnowa = 1e9; w.hp = 1e9;
+    while (t < 60 && !doszedl) { Object.assign(g, { x, z, hp: 100 }); krok(s, DT); t += DT; const u = { x: w.x, z: w.z, r: w.r }; odsun(u); assert.ok(w.y > 0 || Math.hypot(u.x - w.x, u.z - w.z) < 0.05, 'w ścianie'); doszedl = Math.hypot(w.x - g.x, w.z - g.z) < (rodzaj === 'lucznik' ? 16 : 4.5) && !zaslona(w, g); }
+    assert.ok(doszedl, `${rodzaj} z bramy ${b.x.toFixed(0)},${b.z.toFixed(0)} nie doszedł do ${x},${z}: stoi w ${w.x.toFixed(1)},${w.z.toFixed(1)}`);
+  }
+});
+
+test('pułapki ranią gracza i wrogów, unik i skok ratują, osłona zatrzymuje cios i wybuch', () => {
+  const p = PULAPKI.find((q) => q.typ === 'kolce'), na = (we, wrog) => { const { s, g, w } = pojedynek(['miecz'], 'piechur', 5); Object.assign(g, { x: wrog ? 0 : p.x, z: wrog ? 0 : p.z }); if (wrog) Object.assign(w, { x: p.x, z: p.z }); for (let i = 0; i < 50; i++) krok(s, DT, we(i)); return { g, w }; };
+  assert.equal(na(() => ({})).g.hp, 100 - PULAPKA.kolce.gracz); assert.equal(na((i) => ({ dx: 1, dz: 0, unik: i === 20 })).g.hp, 100); assert.ok(1e4 - na(() => ({}), true).w.hp >= PULAPKA.kolce.wrog);
+  for (const typ of ['ogien', 'wahadlo']) { const q = PULAPKI.find((r) => r.typ === typ), { s, g } = pojedynek(['miecz']); let min = 100; for (let i = 0; i < 60 * 7; i++) { Object.assign(g, { x: q.x, z: q.z }); krok(s, DT); min = Math.min(min, g.hp); } assert.ok(min < 100, typ); }
+  const m = PRZESZKODY.find((q) => q.typ === 'mur' && q.h > 2 && q.kat === 0), za = (z) => { const { s, g, w } = pojedynek(['miecz'], 'piechur', 5); Object.assign(g, { x: m.x, z: m.z - 0.9 }); Object.assign(w, { x: m.x, z: m.z + z }); krok(s, DT, { atak: true, kat: 0 }); biegnij(s, 30, { kat: 0 }); return 1e4 - w.hp; };
+  assert.equal(za(0.9), 0); assert.ok(za(-0.2) > 0 || m.b);
+  const wyb = (x) => { const { s, g } = pojedynek(['miecz']); Object.assign(g, { x: m.x, z: m.z - 0.9 }); s.beczki = [{ id: 9, nr: 0, x: m.x + x, z: m.z + (x ? -0.9 : 1), r: 0.42, lont: 0.01 }]; biegnij(s, 5); return g.hp; };
+  assert.equal(wyb(0), 100); assert.ok(wyb(1.5) < 100);
+});
+
+test('szarża bossa w mur ogłusza go i odsłania', () => {
+  const { s, g, w } = pojedynek(['miecz'], 'czarny', 5), f = PRZESZKODY[0], k = Math.atan2(f.x, f.z), R = Math.hypot(f.x, f.z) - 4; Object.assign(w, { x: Math.sin(k) * R, z: Math.cos(k) * R, kat: k, szarza: 0.85 }); Object.assign(g, { x: -5, z: -5 });
+  biegnij(s, 30); assert.ok(w.ogluszony > 0.5 && w.odslona > 0 && w.szarza === 0);
 });

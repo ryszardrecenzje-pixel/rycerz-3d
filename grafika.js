@@ -103,6 +103,11 @@ export class Niebo {
     this.pol = new THREE.HemisphereLight('#fff', '#000', 1); this.slonce = new THREE.DirectionalLight('#fff', 1); const s = this.slonce; s.castShadow = true; s.shadow.mapSize.set(4096, 4096); Object.assign(s.shadow.camera, { left: -27, right: 27, top: 27, bottom: -27, near: 5, far: 120 }); s.shadow.bias = -0.0003; s.shadow.normalBias = 0.025; s.shadow.radius = 2.2; scena.add(this.pol, s, s.target); scena.fog = new THREE.FogExp2('#fff', 0.004); this.cel = null; this.t = 1; this.zastosuj(); this.odbicia();
   }
   ustaw(nazwa) { if (this.nazwa === nazwa) return; this.nazwa = nazwa; this.cel = POGODY[nazwa]; this.start = {}; for (const [k, v] of Object.entries(this.stan)) this.start[k] = v.isColor ? v.clone() : Array.isArray(v) ? [...v] : v; this.t = 0; }
+  // Cień obejmuje okolicę gracza. Przesuwa się o całe piksele mapy cieni, inaczej krawędzie by pełzały.
+  sledz(x, z) {
+    const k = TMP.copy(this.u.slonce.value).normalize(), bok = TMP2.set(0, 1, 0).cross(k).normalize(), gora = TMP3.crossVectors(k, bok), px = 54 / this.slonce.shadow.mapSize.x, p = this.slonce.target.position.set(x, 0, z), zaokr = (o) => { const d = p.dot(o); return Math.round(d / px) * px - d; }, a = zaokr(bok), b = zaokr(gora);
+    p.addScaledVector(bok, a).addScaledVector(gora, b); this.slonce.position.copy(p).addScaledVector(k, 60);
+  }
   krok(dt) {
     this.u.czas.value += dt; this.u.blysk.value *= Math.exp(-dt * 7);
     if (this.t >= 1 || !this.cel) return;
@@ -112,7 +117,7 @@ export class Niebo {
   }
   zastosuj() {
     const s = this.stan, u = this.u; for (const k of ['pokrycie', 'gwiazdy', 'moc']) u[k].value = s[k]; u.tarcza.value.copy(s.kolor); u.slonce.value.set(...s.kier).normalize();
-    this.slonce.color.copy(s.kolor); this.slonce.intensity = s.moc; this.slonce.position.copy(u.slonce.value).multiplyScalar(60); this.pol.color.copy(s.pole); this.pol.groundColor.copy(s.ziemia); this.pol.intensity = s.polMoc; this.scena.fog.color.copy(s.mgla); this.scena.fog.density = s.gestosc; this.scena.environmentIntensity = s.odb;
+    this.slonce.color.copy(s.kolor); this.slonce.intensity = s.moc; this.pol.color.copy(s.pole); this.pol.groundColor.copy(s.ziemia); this.pol.intensity = s.polMoc; this.scena.fog.color.copy(s.mgla); this.scena.fog.density = s.gestosc; this.scena.environmentIntensity = s.odb;
   }
   odbicia() { const sc = new THREE.Scene(); this.kopula.removeFromParent(); sc.add(this.kopula); this.u.odbicie.value = 1; const n = this.pmrem.fromScene(sc, 0.01, 1, 1000); this.u.odbicie.value = 0; this.scena.add(this.kopula); this.odb?.dispose(); this.odb = n; this.scena.environment = n.texture; }
 }

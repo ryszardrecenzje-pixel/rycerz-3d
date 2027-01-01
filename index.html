@@ -24,7 +24,8 @@
   #szal { left: 22px; bottom: 104px; width: 160px; font-size: 13px; } #szal .pasek { height: 8px; } #szal .pasek i { background: linear-gradient(#ffb347, #d1480f); } #szal.on b { color: #ffb347; } #szal.on .pasek { box-shadow: 0 0 14px #ff8a2a; }
   #combo { left: 50%; bottom: 32%; transform: translateX(-50%); font-size: 30px; font-weight: bold; font-style: italic; color: #ffcf7a; white-space: nowrap; } #combo.nowe { animation: wpada .28s ease-out; } @keyframes wpada { from { transform: translateX(-50%) scale(1.7); opacity: 0; } }
   #ciosy { columns: 3; margin: 2px 0 8px; font-size: 13px; } @media (max-height: 800px) { h1 { margin: 0 0 4px; } p { margin: 4px 0; } #menu #klawisze { margin: 3px 0; } #menu #klawisze div { padding: 1px 0; } } #ciosy div { break-inside: avoid; }
-  #seria { right: 26px; top: 18px; font-size: 22px; font-weight: bold; color: #ffcf7a; }
+  #mapa { right: 20px; top: 16px; width: 168px; height: 168px; }
+  #seria { right: 26px; top: 192px; font-size: 22px; font-weight: bold; color: #ffcf7a; }
   #dary { z-index: 2; position: fixed; inset: 0; display: grid; place-content: center; gap: 22px; text-align: center; background: radial-gradient(#0008, #000d); } #dary[hidden] { display: none; } #dary h2 { margin: 0; font-size: 34px; color: var(--zloto); } #dary div { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; }
   #dary button { width: 230px; min-height: 190px; padding: 20px; display: flex; flex-direction: column; gap: 14px; align-items: center; background: #1b130deb; border-top: 4px solid #8f1f1a; } #dary button:hover { background: #33210f; } #dary b { font-size: 21px; color: var(--zloto); } #dary span { font-size: 16px; font-weight: normal; }
   #menu { z-index: 3; position: fixed; inset: 0; display: grid; place-items: center; background: #0006; } #menu[hidden], .hud[hidden] { display: none; }
@@ -36,11 +37,12 @@
   select { font: 15px Georgia, serif; padding: 6px; background: #2a1d12; color: var(--tekst); border: 1px solid var(--zloto); }
   button { font: bold 19px Georgia, serif; padding: 11px 28px; background: #8f1f1a; color: #fff3dc; border: 1px solid var(--zloto); cursor: pointer; } button:focus-visible { outline: 3px solid #fff; }
 </style>
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=9", "./logika.js": "./logika.js?v=9", "./postac.js": "./postac.js?v=9", "./bronie.js": "./bronie.js?v=9", "./arena.js": "./arena.js?v=9", "./grafika.js": "./grafika.js?v=9", "./czastki.js": "./czastki.js?v=9", "./ruch.js": "./ruch.js?v=9", "./skany.js": "./skany.js?v=9", "./dzwiek.js": "./dzwiek.js?v=9", "./klawisze.js": "./klawisze.js?v=9" } }</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=10", "./logika.js": "./logika.js?v=10", "./postac.js": "./postac.js?v=10", "./bronie.js": "./bronie.js?v=10", "./arena.js": "./arena.js?v=10", "./grafika.js": "./grafika.js?v=10", "./czastki.js": "./czastki.js?v=10", "./ruch.js": "./ruch.js?v=10", "./skany.js": "./skany.js?v=10", "./dzwiek.js": "./dzwiek.js?v=10", "./klawisze.js": "./klawisze.js?v=10", "./swiat.js": "./swiat.js?v=10", "./dekoracje.js": "./dekoracje.js?v=10" } }</script>
 </head>
 <body>
 <div class="hud" id="szal"><b></b><div class="pasek"><i></i></div></div>
 <div class="hud" id="kondycja"><div class="pasek"><i></i></div></div>
+<canvas class="hud" id="mapa" width="336" height="336" aria-label="Mapa areny" style="inset: 16px 20px auto auto"></canvas>
 <div class="hud" id="seria"></div>
 <div class="hud" id="combo"></div>
 <div id="dary" hidden role="dialog" aria-label="Wybierz dar"><h2>Wybierz dar</h2><div></div></div>
@@ -54,7 +56,7 @@
 <div id="menu"><div>
   <h1 id="tytul">Arena Rycerza</h1>
   <p id="opis">Stoisz sam pośrodku areny. Podnieś broń, przetrwaj 15 fal i pokonaj Króla Popiołów, by zdobyć koronę.</p>
-  <p>Rycerz sam zwraca się do wroga. Ciosy i uniki zużywają kondycję (zielony pasek). Tarcza podniesiona tuż przed ciosem go odbija i odsłania wroga. Beczki wybuchają.</p>
+  <p>Rycerz sam zwraca się do wroga. Ciosy i uniki zużywają kondycję (zielony pasek). Tarcza podniesiona tuż przed ciosem go odbija i odsłania wroga. Beczki wybuchają, kolce, ogień i wahadła ranią każdego, także wrogów, a mur chroni przed ciosem i strzałą.</p>
   <b>Sterowanie</b> <small id="klawiszeInfo" role="status"></small>
   <div id="klawisze"></div>
   <p><small>Mysz obraca kamerę, kółko zmienia broń, Esc to pauza.</small> <button id="klawiszeReset">Przywróć domyślne</button></p>
@@ -62,6 +64,6 @@
   <div id="ciosy"><div><kbd data-k="atak atak atak atak"></kbd> seria z obrotem</div><div><kbd data-k="atak mocny"></kbd> przeszycie</div><div><kbd data-k="atak atak mocny"></kbd> podrzut, bij dalej w locie</div><div><kbd data-k="atak atak atak mocny"></kbd> wir śmierci</div><div><kbd data-k="atak atak kop"></kbd> kop z obrotu</div><div><kbd data-k="skok atak"></kbd> grom z nieba</div><div><kbd data-k="unik atak"></kbd> cios z uniku</div></div>
   <div id="dol"><button id="graj">Wejdź na arenę</button> <label>Grafika: <select id="grafika"><option value="auto">automatyczna</option><option value="ultra">ultra (mocna karta)</option><option value="szybka">szybka</option></select></label> <span id="rekord"></span></div>
 </div></div>
-<script type="module" src="gra.js?v=9"></script>
+<script type="module" src="gra.js?v=10"></script>
 </body>
 </html>
