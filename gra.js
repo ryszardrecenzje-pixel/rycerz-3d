@@ -9,6 +9,7 @@ import { Czastki } from './czastki.js';
 import { rozluznij, SmugaOstrza, OSTRZE } from './ruch.js';
 import { wczytajSkany } from './skany.js';
 import * as dzwiek from './dzwiek.js';
+import { AKCJE, domyslne, kodKlawisza, zajety, akcjaKodu, przypisz, odczytaj, nazwaKodu } from './klawisze.js';
 
 const $ = (q) => document.querySelector(q), { PI, sin, cos, min, max } = Math, KROK = 1 / 60, KLUCZ = 'rycerz3d-rekord';
 const rysownik = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -30,25 +31,32 @@ const smugaO = new SmugaOstrza(scena), wrogowie = new Map(), beczki = new Map(),
 let cel = { x: 0, y: 1, z: 10 }, wrogCel = null, kc = 0, bezMyszy = 9, autoKam = true; // kc: kąt ciała; bezMyszy: sekundy od ostatniego ruchu myszy
 
 // ---------- sterowanie ----------
-const kl = new Set(), jednorazowe = {}, ciosy = [], bufor = { rzut: 0, unik: 0, skok: 0 }; let mysz = false; // bufor: przycisk wciśnięty za wcześnie czeka na swoją kolej
+const kl = new Set(), jednorazowe = {}, ciosy = [], bufor = { rzut: 0, unik: 0, skok: 0 }; // bufor: przycisk wciśnięty za wcześnie czeka na swoją kolej
 // Ciosy czekają w kolejce w takiej kolejności, w jakiej je wciśnięto, inaczej szybkie J J U gubiłoby środkowy.
 const naciskaj = (co) => { if (co in bufor) bufor[co] = 0.35; else if (ciosy.length < 3) ciosy.push({ co, t: 0.35 }); };
+let klawisze = domyslne(), uklad = null, nasluch = null; // nasluch: miejsce w menu, które czeka na nowy przycisk
+try { klawisze = odczytaj(localStorage.getItem('rycerz3d-klawisze')); } catch { /* bez zapisu */ }
+const trzymany = (akcja) => klawisze[akcja].some((k) => kl.has(k));
+const nazwa = (akcja) => { const k = klawisze[akcja].find(Boolean); return k ? nazwaKodu(k, uklad) : 'brak przycisku'; };
+function wcisnij(kod) {
+  const a = akcjaKodu(klawisze, kod); kl.add(kod);
+  if (a in bufor || ['atak', 'mocny', 'kop'].includes(a)) naciskaj(a);
+  else if (a === 'szal' || a === 'podnies') jednorazowe[a] = true;
+  else if (a?.startsWith('bron')) jednorazowe.miejsce = a[4] - 1;
+  else if (a === 'autoKam') { autoKam = !autoKam; komunikat(autoKam ? 'Kamera podąża za wrogiem' : 'Kamera tylko z myszy', 1200); }
+}
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyM' && !e.repeat) return komunikat(dzwiek.przelacz() ? 'Dźwięk włączony' : 'Dźwięk wyłączony', 1000);
+  const kod = kodKlawisza(e);
+  if (akcjaKodu(klawisze, kod) === 'dzwiek' && !e.repeat) return komunikat(dzwiek.przelacz() ? 'Dźwięk włączony' : 'Dźwięk wyłączony', 1000);
   if (wybor) { const n = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (n) wezDar(n[1] - 1); return; }
   if (!gra) return;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (e.code === 'Escape') return pauza();
-  kl.add(e.code); if (e.repeat) return;
-  if (e.code === 'Space') naciskaj('skok');
-  if (['KeyL', 'ShiftLeft', 'ShiftRight'].includes(e.code)) naciskaj('unik');
-  if (e.code === 'KeyJ') naciskaj('atak'); if (e.code === 'KeyK') naciskaj('rzut'); if (e.code === 'KeyU' || e.code === 'KeyR') naciskaj('mocny'); if (e.code === 'KeyO' || e.code === 'KeyC') naciskaj('kop'); if (e.code === 'KeyP' || e.code === 'KeyX') jednorazowe.szal = true; if (e.code === 'KeyE') jednorazowe.podnies = true;
-  if (e.code === 'KeyQ') { autoKam = !autoKam; komunikat(autoKam ? 'Kamera podąża za wrogiem' : 'Kamera tylko z myszy', 1200); }
-  const n = /^Digit([123])$/.exec(e.code); if (n) jednorazowe.miejsce = n[1] - 1;
+  if (kod === 'Escape') return pauza();
+  if (akcjaKodu(klawisze, kod) && !e.ctrlKey && !e.metaKey) e.preventDefault();
+  if (!e.repeat) wcisnij(kod);
 });
-addEventListener('keyup', (e) => kl.delete(e.code));
-addEventListener('mousedown', (e) => { if (!gra) return; if (e.button === 0) { mysz = true; naciskaj('atak'); } if (e.button === 2) naciskaj('rzut'); });
-addEventListener('mouseup', (e) => { if (e.button === 0) mysz = false; });
+addEventListener('keyup', (e) => kl.delete(kodKlawisza(e)));
+addEventListener('mousedown', (e) => { if (!gra) return; if (e.button) e.preventDefault(); wcisnij('Mysz' + e.button); });
+addEventListener('mouseup', (e) => { if (e.button > 2 && (gra || nasluch)) e.preventDefault(); kl.delete('Mysz' + e.button); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => { if (!gra) return; bezMyszy = 0; yaw -= e.movementX * 0.0024; pochyl = max(-0.85, min(0.55, pochyl - e.movementY * 0.002)); });
 addEventListener('wheel', (e) => { const n = s.gracz.bronie.length; if (gra && n) jednorazowe.miejsce = (s.gracz.wybrana + (e.deltaY > 0 ? 1 : n - 1)) % n; }, { passive: true });
@@ -56,12 +64,12 @@ addEventListener('blur', () => pauza());
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pauza(); });
 const roznica = (a, b) => Math.atan2(sin(a - b), cos(a - b));
 function wejscie(dt) {
-  const g = s.gracz, w = (k) => (kl.has(k) ? 1 : 0), p = w('KeyW') - w('KeyS'), b = w('KeyD') - w('KeyA'), obrot = w('ArrowLeft') - w('ArrowRight');
-  bezMyszy += dt; if (obrot || w('ArrowUp') || w('ArrowDown')) bezMyszy = 0;
-  yaw += obrot * dt * 2.6; pochyl = max(-0.85, min(0.55, pochyl + (w('ArrowUp') - w('ArrowDown')) * dt * 1.2));
+  const g = s.gracz, w = (a) => (trzymany(a) ? 1 : 0), p = w('przod') - w('tyl'), b = w('prawo') - w('lewo'), obrot = w('kamLewo') - w('kamPrawo'), mysz = klawisze.atak.some((k) => k.startsWith('Mysz') && kl.has(k));
+  bezMyszy += dt; if (obrot || w('kamGora') || w('kamDol')) bezMyszy = 0;
+  yaw += obrot * dt * 2.6; pochyl = max(-0.85, min(0.55, pochyl + (w('kamGora') - w('kamDol')) * dt * 1.2));
   const dx = sin(yaw) * p - cos(yaw) * b, dz = cos(yaw) * p + sin(yaw) * b, luk = bronGracza(g) === 'luk';
   wrogCel = namierz(s, wrogCel);
-  const blok = kl.has('KeyI') || kl.has('KeyF');
+  const blok = trzymany('blok');
   // Z podniesioną tarczą rycerz zwraca się do tego, kto właśnie uderza.
   if (blok) wrogCel = s.wrogowie.filter((q) => q.atak > 0 || q.szarza > 0).sort((a, b) => Math.hypot(a.x - g.x, a.z - g.z) - Math.hypot(b.x - g.x, b.z - g.z))[0] ?? wrogCel;
   const daleki = wrogCel ?? namierz(s, null, 60);
@@ -75,7 +83,7 @@ function wejscie(dt) {
   const celuje = g.naciag > 0 || g.akcja?.rodzaj === 'rzut' || bufor.rzut > 0 || (luk && mysz), doWroga = wrogCel && Math.hypot(wrogCel.x - g.x, wrogCel.z - g.z) < (g.akcja ? 5 : 6.5);
   const chce = celuje ? Math.atan2(cel.x - g.x, cel.z - g.z) : doWroga ? Math.atan2(wrogCel.x - g.x, wrogCel.z - g.z) : dx || dz ? Math.atan2(dx, dz) : kc;
   kc += roznica(chce, kc) * min(1, dt * (g.akcja || celuje || blok ? 24 : 13));
-  const trzyma = mysz || kl.has('KeyJ'), we = { dx, dz, kat: kc, cel, atak: jednorazowe.miejsce == null && (trzyma || (ciosy[0]?.co === 'atak' && !luk)), blok, mocny: ciosy[0]?.co === 'mocny', kop: ciosy[0]?.co === 'kop', rzut: bufor.rzut > 0, unik: bufor.unik > 0, skok: bufor.skok > 0, ...jednorazowe };
+  const trzyma = trzymany('atak'), we = { dx, dz, kat: kc, cel, atak: jednorazowe.miejsce == null && (trzyma || (ciosy[0]?.co === 'atak' && !luk)), blok, mocny: ciosy[0]?.co === 'mocny', kop: ciosy[0]?.co === 'kop', rzut: bufor.rzut > 0, unik: bufor.unik > 0, skok: bufor.skok > 0, ...jednorazowe };
   if (!g.akcja || g.akcja.t >= g.akcja.czas) for (const k in jednorazowe) delete jednorazowe[k]; // zmiana broni w trakcie ciosu czeka na jego koniec
   for (const k in bufor) bufor[k] = max(0, bufor[k] - dt);
   if (!g.akcja || g.akcja.t >= g.akcja.czas) { for (const q of ciosy) q.t -= dt; while (ciosy[0]?.t <= 0 || (luk && ciosy[0]?.co === 'atak')) ciosy.shift(); }
@@ -84,9 +92,9 @@ function wejscie(dt) {
 let ostatniaAkcja = null;
 function poKroku() { const g = s.gracz; const nowy = g.akcja && g.akcja !== ostatniaAkcja; ostatniaAkcja = g.akcja; if (nowy && g.akcja.rodzaj !== 'rzut') ciosy.shift(); if (g.vy > 0) bufor.skok = 0; if (g.akcja?.rodzaj === 'rzut') bufor.rzut = 0; if (g.unik > 0) { bufor.unik = 0; if (g.unik > 0.3) ciosy.length = 0; } }
 function menu(tytul, opis, guzik) { $('#menu').hidden = false; $('#tytul').textContent = tytul; $('#opis').textContent = opis; $('#graj').textContent = guzik; $('#rekord').textContent = rekord ? `Rekord: ${rekord} pkt` : ''; $('#graj').focus(); }
-function pauza() { if (!gra || wybor) return; dzwiek.cisza(); gra = false; kl.clear(); mysz = false; if (document.pointerLockElement) document.exitPointerLock(); if (s.stan !== 'koniec') menu('Pauza', `Fala ${s.fala}, ${Math.round(s.punkty)} punktów.`, 'Wróć do walki'); }
+function pauza() { if (!gra || wybor) return; dzwiek.cisza(); gra = false; kl.clear(); if (document.pointerLockElement) document.exitPointerLock(); if (s.stan !== 'koniec') menu('Pauza', `Fala ${s.fala}, ${Math.round(s.punkty)} punktów.`, 'Wróć do walki'); }
 function pokazDary() {
-  wybor = true; kl.clear(); mysz = false; if (document.pointerLockElement) document.exitPointerLock();
+  wybor = true; kl.clear(); if (document.pointerLockElement) document.exitPointerLock();
   $('#dary div').innerHTML = s.dary.map((id, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd><b>${DARY[id].nazwa}</b><span>${DARY[id].opis}</span></button>`).join(''); $('#dary').hidden = false;
 }
 function wezDar(i) { wybierzDar(s, i); if (s.dary) return; wybor = false; $('#dary').hidden = true; dzwiek.graj('dar'); czastki.iskry(s.gracz.x, 1.2, s.gracz.z, 60, 4, [5, 3.6, 1.2]); hudStan = ''; blokadaMyszy(); }
@@ -149,12 +157,12 @@ const NAZWY = { strzaly: 'Strzały', mikstura: 'Mikstura życia' };
 function reaguj(e) {
   const w = wrogowie.get(e.id);
   if (e.typ === 'trafienie') { const tnie = BRONIE[e.bron]?.tnie || e.bron === 'strzala' || e.bron === 'wlocznia'; dzwiek.graj(tnie ? 'ciecie' : 'cialo', 1); const kopie = e.bron === 'kop' || e.bron === 'mur', kr = tnie ? 1 : 0.6; if (w) { w.krew.value = min(1, w.krew.value + 0.3 * kr); w.szarpniecie = 5 + e.ile * 0.08; w.pchniecie = { kat: e.kat, moc: min(9, 3 + e.ile * 0.07) }; } tryskaj(e.x - sin(e.kat) * 0.15, e.y, e.z - cos(e.kat) * 0.15, e.kat, Math.round((tnie ? 46 : kopie ? 5 : 26) * (e.glowa ? 1.7 : 1)), 2.8); tryskaj(e.x, e.y, e.z, e.kat + PI, 10, 1.6, 1.3); czastki.iskry(e.x, e.y, e.z, e.mocny ? 22 : 9, 5); if (e.ile > 50) czastki.kurz(e.x, e.z, 8, 2, 0.5); if (e.bron === 'kop') wstrzas = max(wstrzas, 0.08); if (rycerz.krewBroni && e.bron === s.gracz.akcja?.bron) { rycerz.krewBroni.value = min(1, rycerz.krewBroni.value + 0.28); rycerz.krew.value = min(0.75, rycerz.krew.value + 0.035); } wstrzas = max(wstrzas, e.ile > 50 ? 0.12 : 0.05); zatrzymanie = e.ile > 50 ? 0.06 : 0.025; if (e.glowa) komunikat('W głowę!', 700); $('#celownik').style.transform = 'scale(1.6)'; setTimeout(() => { $('#celownik').style.transform = ''; }, 90); }
-  if (e.typ === 'zablokowane') { czastki.iskry(e.x + sin(s.gracz.kat) * -0.4, e.y, e.z - cos(s.gracz.kat) * 0.4, 26, 6); dzwiek.graj('stal'); wstrzas = max(wstrzas, 0.05); if (w) w.szarpniecie = 6; podpowiedz('garda', 'Tarczę łamie mocny cios (U) albo kopniak (O)'); }
+  if (e.typ === 'zablokowane') { czastki.iskry(e.x + sin(s.gracz.kat) * -0.4, e.y, e.z - cos(s.gracz.kat) * 0.4, 26, 6); dzwiek.graj('stal'); wstrzas = max(wstrzas, 0.05); if (w) w.szarpniecie = 6; podpowiedz('garda', `Tarczę łamie mocny cios (${nazwa('mocny')}) albo kopniak (${nazwa('kop')})`); }
   if (e.typ === 'przelamanie') { czastki.iskry(e.x, e.y, e.z, 50, 8); dzwiek.graj('blok'); komunikat('Garda złamana!', 700); }
   if (e.typ === 'parowanie') { const g = s.gracz; czastki.iskry(g.x + sin(g.kat) * 0.7, 1.3, g.z + cos(g.kat) * 0.7, 70, 9, [7, 5.5, 3]); dzwiek.graj('parowanie'); zatrzymanie = 0.1; wstrzas = 0.1; zapal = max(zapal, 0.7); komunikat('Parowanie!', 700); }
   if (e.typ === 'blok') { const g = s.gracz; czastki.iskry(g.x + sin(g.kat) * 0.6, 1.2, g.z + cos(g.kat) * 0.6, 20, 5); dzwiek.graj('blok'); wstrzas = max(wstrzas, 0.07); rycerz.szarpniecie = 5; }
   if (e.typ === 'gardaGracza') { komunikat('Twoja garda pękła!', 900); dzwiek.graj('blok'); }
-  if (e.typ === 'grozba') { dzwiek.graj('grozba'); podpowiedz('grozba', 'Czerwony błysk: tego ciosu nie zablokujesz, zrób unik (L)'); }
+  if (e.typ === 'grozba') { dzwiek.graj('grozba'); podpowiedz('grozba', `Czerwony błysk: tego ciosu nie zablokujesz, zrób unik (${nazwa('unik')})`); }
   if (e.typ === 'oMur') { czastki.kurz(e.x, e.z, 14, 2.5, 0.7); dzwiek.graj('cialo', 1.4); wstrzas = max(wstrzas, 0.12); }
   if (e.typ === 'wybuch') { czastki.wybuch(e.x, e.z); dzwiek.graj('wybuch'); wstrzas = 0.45; zapal = 1; blyskW.position.set(e.x, 1.6, e.z); blyskW.intensity = 320; plamaSpal(e.x, e.z);
     for (let i = 0; i < 14; i++) { const o = new THREE.Mesh(geoDeska, i % 5 ? arena.deski : matObrecz), k = Math.random() * 6.28, v = 3 + Math.random() * 6; o.castShadow = true; o.scale.set(0.6 + Math.random() * 0.6, 1, 0.4 + Math.random() * 0.8); o.position.set(e.x, 0.6, e.z); scena.add(o); kawalki.push({ o, vx: sin(k) * v, vy: 3 + Math.random() * 6, vz: cos(k) * v, w: 8 + Math.random() * 12, os: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), r: 0.05, t: 0, deska: true, glowa: true }); } }
@@ -247,18 +255,51 @@ function ustawKamere(dt) {
   cel = celZPomoca(s, kamera.position, k);
 }
 let hudStan = '';
+const html = (t) => t.replace(/[&<>]/g, (z) => `&#${z.charCodeAt(0)};`); // klawisz może mieć na sobie znak <
+
+// ---------- zmiana przycisków w menu ----------
+function pokazKlawisze(info = 'Kliknij przycisk na liście, żeby go zmienić.') {
+  $('#klawisze').innerHTML = Object.entries(AKCJE).map(([a, [opis]]) => `<div>${klawisze[a].map((k, i) => { const on = nasluch?.akcja === a && nasluch.nr === i, n = k ? nazwaKodu(k, uklad) : ''; return `<button data-a="${a}" data-i="${i}" class="${on ? 'on' : ''}" aria-label="${opis}, przycisk ${i + 1}: ${html(n) || 'brak'}">${on ? 'wciśnij…' : html(n) || '+'}</button>`; }).join('')}<span>${opis}</span></div>`).join('');
+  for (const k of document.querySelectorAll('#ciosy kbd')) k.textContent = k.dataset.k.split(' ').map(nazwa).join(', ');
+  $('#klawiszeInfo').textContent = info; hudStan = '';
+}
+function zmienKlawisz(kod) {
+  const { akcja, nr } = nasluch; let info;
+  if (zajety(kod)) { info = 'Ten przycisk jest zajęty przez przeglądarkę albo pauzę. Wybierz inny.'; return pokazKlawisze(info); }
+  const byla = akcjaKodu(klawisze, kod); klawisze = przypisz(klawisze, akcja, nr, kod); nasluch = null;
+  if (byla && byla !== akcja) info = klawisze[byla].some(Boolean) ? `Zamieniono z akcją: ${AKCJE[byla][0]}.` : `Uwaga, bez przycisku została akcja: ${AKCJE[byla][0]}.`;
+  zapiszKlawisze(info); $(`#klawisze [data-a="${akcja}"][data-i="${nr}"]`).focus();
+}
+function zapiszKlawisze(info = 'Zapisano.') { try { localStorage.setItem('rycerz3d-klawisze', JSON.stringify(klawisze)); } catch { info += ' Przeglądarka nie pozwala zapisać ustawień na następny raz.'; } pokazKlawisze(info); }
+$('#klawisze').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; nasluch = { akcja: b.dataset.a, nr: +b.dataset.i }; pokazKlawisze('Wciśnij klawisz albo kliknij to pole przyciskiem myszy. Delete usuwa przycisk, Esc anuluje.'); $('#klawisze .on').focus(); });
+$('#klawiszeReset').addEventListener('click', () => { nasluch = null; klawisze = domyslne(); zapiszKlawisze('Przywrócono domyślne przyciski.'); });
+// Nasłuch działa przed resztą gry, żeby wybierany klawisz niczego przy okazji nie uruchomił.
+addEventListener('keydown', (e) => {
+  if (!nasluch) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return;
+  if (e.code === 'Escape') { nasluch = null; return pokazKlawisze(); }
+  if (e.code === 'Delete') { klawisze[nasluch.akcja][nasluch.nr] = ''; nasluch = null; return zapiszKlawisze('Usunięto przycisk.'); }
+  zmienKlawisz(kodKlawisza(e));
+}, true);
+let polknij = false; // kliknięcie, które właśnie wybrało przycisk myszy, nie może otworzyć pola od nowa
+addEventListener('mousedown', (e) => {
+  polknij = false; if (!nasluch) return;
+  if (!e.target.closest?.('#klawisze .on')) { nasluch = null; if (!e.target.closest?.('#klawisze button')) pokazKlawisze(); return; } // kliknięcie obok anuluje
+  e.preventDefault(); e.stopImmediatePropagation(); polknij = true; if (e.button || e.detail < 2) zmienKlawisz('Mysz' + e.button); // podwójne kliknięcie to nie wybór
+}, true);
+addEventListener('click', (e) => { if (polknij) { polknij = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+navigator.keyboard?.getLayoutMap?.().then((u) => { uklad = u; if (!nasluch) pokazKlawisze(); }).catch(() => { /* zostają nazwy z układu QWERTY */ });
 function hud() {
   const g = s.gracz, boss = s.wrogowie.find((w) => w.boss), zostalo = s.kolejka.length + s.wrogowie.length;
   $('#zdrowie i').style.width = (100 * g.hp) / g.hpMax + '%'; $('#kondycja i').style.width = (100 * g.kondycja) / g.kondMax + '%'; $('#kondycja').classList.toggle('pusto', g.kondycja < 12);
-  const sz = g.szalCzas > 0 ? (g.szalCzas / 7) * 100 : g.szal; $('#szal i').style.width = sz + '%'; $('#szal').classList.toggle('on', g.szal >= 100 || g.szalCzas > 0); $('#szal b').textContent = g.szalCzas > 0 ? 'SZAŁ' : g.szal >= 100 ? 'P: uwolnij szał' : 'Szał';
+  const sz = g.szalCzas > 0 ? (g.szalCzas / 7) * 100 : g.szal; $('#szal i').style.width = sz + '%'; $('#szal').classList.toggle('on', g.szal >= 100 || g.szalCzas > 0); $('#szal b').textContent = g.szalCzas > 0 ? 'SZAŁ' : g.szal >= 100 ? `${nazwa('szal')}: uwolnij szał` : 'Szał';
   $('#seria').textContent = s.seria > 2 ? `${s.seria} trafień z rzędu` : ''; $('#zdrowie b').textContent = `Życie ${Math.ceil(g.hp)}`;
   $('#boss').hidden = !boss; if (boss) { $('#boss span').textContent = boss.nazwa; $('#boss i').style.width = (100 * max(0, boss.hp)) / boss.maxHp + '%'; }
   bol = max(g.hp < g.hpMax * 0.3 && g.hp > 0 ? 0.35 : 0, bol * 0.94);
   const l = s.stan !== 'koniec' && najblizszaBron(s), stan = JSON.stringify([g.bronie, g.wybrana, g.strzaly, l?.typ, s.fala, s.stan, Math.ceil(s.licznik), zostalo, s.punkty]);
   if (stan === hudStan) return; hudStan = stan;
   $('#fala').innerHTML = `${s.fala ? `Fala ${s.fala}` : 'Przygotuj się'}<small>${s.stan === 'przerwa' ? `Następna za ${Math.max(0, Math.ceil(s.licznik))} s` : `Wrogowie: ${zostalo}`} · ${Math.round(s.punkty)} pkt</small>`;
-  $('#bronie').innerHTML = Array.from({ length: RYCERZ.miejsca }, (_, i) => `<div class="miejsce ${i === g.wybrana && g.bronie[i] ? 'on' : ''}"><small>${i + 1}</small>${g.bronie[i] ? BRONIE[g.bronie[i]].nazwa : 'puste'}${g.bronie[i] === 'luk' ? ` (${g.strzaly})` : ''}</div>`).join('');
-  $('#podpowiedz').innerHTML = l ? `<kbd>E</kbd> ${g.bronie.length < RYCERZ.miejsca ? 'podnieś' : 'zamień na'}: ${BRONIE[l.typ].nazwa}` : '';
+  $('#bronie').innerHTML = Array.from({ length: RYCERZ.miejsca }, (_, i) => `<div class="miejsce ${i === g.wybrana && g.bronie[i] ? 'on' : ''}"><small>${html(nazwa('bron' + (i + 1)))}</small>${g.bronie[i] ? BRONIE[g.bronie[i]].nazwa : 'puste'}${g.bronie[i] === 'luk' ? ` (${g.strzaly})` : ''}</div>`).join('');
+  $('#podpowiedz').innerHTML = l ? `<kbd>${html(nazwa('podnies'))}</kbd> ${g.bronie.length < RYCERZ.miejsca ? 'podnieś' : 'zamień na'}: ${BRONIE[l.typ].nazwa}` : '';
 }
 
 // ---------- pętla ----------
@@ -291,5 +332,5 @@ function klatka(teraz) {
   rysownik.shadowMap.autoUpdate = tryb === 'ultra'; if (nrKlatki++ % 2 === 0) rysownik.shadowMap.needsUpdate = true;
   hud(); obraz.rysuj(scena, kamera, niebo, czas, bol, s.gracz.szalCzas > 0 ? 1 : 0); requestAnimationFrame(klatka);
 }
-menu('Arena Rycerza', $('#opis').textContent, 'Wejdź na arenę'); requestAnimationFrame(klatka);
+pokazKlawisze(); menu('Arena Rycerza', $('#opis').textContent, 'Wejdź na arenę'); requestAnimationFrame(klatka);
 window.arenaTest = { get s() { return s; }, ustaw(y, p) { yaw = kc = y; pochyl = p; bezMyszy = -1e9; }, rysownik, kamera, rycerz, wrogowie, utnij, scena, niebo, obraz, czastki, wezDar };

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu, celZPomoca, namierz, wybierzDar } from './logika.js';
+import { domyslne, przypisz, odczytaj, akcjaKodu, zajety } from './klawisze.js';
 import { ARENA, FILARY, BRONIE, DARY, skladFali } from './dane.js';
 
 const DT = 1 / 60, ziarno = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -207,4 +208,15 @@ test('wróg doskakuje w trakcie zamachu, rusza z rozpędem i zmienia ciosy', () 
   let doskok = 0, zStart = null, boki = 0; const ruchy = new Set();
   for (let i = 0; i < 60 * 14; i++) { const byl = w.atak; krok(s, DT, { kat: 0 }); g.hp = 100; const o = Math.hypot(w.x - g.x, w.z - g.z); if (w.atak > 0) { if (byl <= 0) zStart = o; doskok = Math.max(doskok, zStart - o); ruchy.add(w.nrCiosu); } else if (w.odnowa > 0) boki += w.predkosc * DT; }
   assert.ok(doskok > 0.3, 'doskok ' + doskok); assert.ok(ruchy.size >= 4, 'ciosy ' + ruchy.size); assert.ok(boki > 3, 'krążenie ' + boki);
+});
+
+test('własne przyciski: zajęty zamienia się miejscami, uszkodzony zapis nie psuje sterowania', () => {
+  const d = domyslne(), m = przypisz(d, 'kop', 0, 'KeyJ');
+  assert.equal(akcjaKodu(m, 'KeyJ'), 'kop'); assert.equal(akcjaKodu(m, 'KeyO'), 'atak'); assert.equal(akcjaKodu(d, 'KeyJ'), 'atak');
+  assert.deepEqual(przypisz(d, 'atak', 0, 'Mysz0').atak, ['Mysz0', 'KeyJ']);
+  assert.deepEqual(odczytaj(JSON.stringify(m)), m);
+  for (const zly of [null, '{', '[]', '{"atak":5}', '{"atak":[1,{}]}']) assert.equal(akcjaKodu(odczytaj(zly), 'KeyW'), 'przod');
+  const czesc = odczytaj('{"kop":["KeyW","KeyW"]}'); assert.deepEqual(czesc.kop, ['KeyW', '']); assert.equal(akcjaKodu(czesc, 'KeyW'), 'kop');
+  assert.ok(zajety('Escape') && zajety('ControlLeft') && zajety('F5') && !zajety('KeyF'));
+  const kody = Object.values(d).flat().filter(Boolean); assert.equal(new Set(kody).size, kody.length);
 });
