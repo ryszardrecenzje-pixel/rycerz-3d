@@ -1,7 +1,7 @@
 // Skany prawdziwych materiałów (Poly Haven, CC0). Gra rusza na wzorach z grafika.js, a skany podmieniają je po pobraniu.
 import * as THREE from 'three';
 const trzy = (n) => ['kolor', 'normalne', 'arm'].map((c) => `${n}_${c}`);
-const PLIKI = { niebo: ['niebo'], piasek: ['piasek_kolor', 'piasek_normalne', 'piasek_arm'], mur: ['mur_kolor', 'mur_normalne', 'mur_arm'], drewno: ['drewno_kolor', 'drewno_normalne', 'drewno_arm'], metal: ['metal_kolor', 'metal_normalne', 'metal_arm'], skora: ['skora_normalne', 'skora_arm'], dachowka: trzy('dachowka'), len: ['len_normalne', 'len_arm'], kij: trzy('kij'), miecz: trzy('miecz'), maczuga: trzy('maczuga'), topor: trzy('topor'), beczka: trzy('beczka'), tarcza: trzy('tarcza'), tarczaOkucie: trzy('tarczaOkucie'), drzwi: trzy('drzwi') };
+const PLIKI = { niebo: ['niebo'], piasek: ['piasek_kolor', 'piasek_normalne', 'piasek_arm'], mur: ['mur_kolor', 'mur_normalne', 'mur_arm'], drewno: ['drewno_kolor', 'drewno_normalne', 'drewno_arm'], metal: ['metal_kolor', 'metal_normalne', 'metal_arm'], skora: ['skora_normalne', 'skora_arm'], dachowka: trzy('dachowka'), len: ['len_normalne', 'len_arm'], kij: trzy('kij'), miecz: trzy('miecz'), maczuga: trzy('maczuga'), topor: trzy('topor'), beczka: trzy('beczka'), tarcza: trzy('tarcza'), tarczaOkucie: trzy('tarczaOkucie'), drzwi: trzy('drzwi'), cera1: ['cera1_kolor'], cera2: ['cera2_kolor'], cera3: ['cera3_kolor'], twarz: ['twarz_kolor.webp'], long01: ['long01_kolor.webp'] };
 const gotowe = {}, czeka = {};
 // Wywołuje fn({ kolor, normalne, arm }) od razu albo po pobraniu skanu. arm: R zacienienie, G szorstkość, B metal.
 export const gdySkan = (nazwa, fn) => { if (gotowe[nazwa]) fn(gotowe[nazwa]); else if (PLIKI[nazwa]) (czeka[nazwa] ??= []).push(fn); };
@@ -15,10 +15,10 @@ async function wczytajBryly() {
 export function wczytajSkany(rysownik, oszczednie) {
   const MALE = new Set(['drewno', 'metal', 'skora']), lad = (obrot, male) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: obrot, premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(male ? { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: 'high' } : {}) });
   const bryly = wczytajBryly(), model = new Set(['miecz', 'maczuga', 'topor', 'beczka', 'tarcza', 'tarczaOkucie', 'drzwi']);
-  return Promise.all(Object.entries(PLIKI).map(([nazwa, pliki]) => Promise.all(pliki.map((p) => lad(model.has(nazwa) ? 'from-image' : 'flipY', oszczednie && MALE.has(nazwa)).loadAsync(`./skany/${p}.jpg`))).then(async (obrazy) => {
+  return Promise.all(Object.entries(PLIKI).map(([nazwa, pliki]) => Promise.all(pliki.map((p) => lad(model.has(nazwa) ? 'from-image' : 'flipY', oszczednie && MALE.has(nazwa)).loadAsync(`./skany/${p.includes('.') ? p : p + '.jpg'}`))).then(async (obrazy) => {
     const s = {};
     for (const [i, o] of obrazy.entries()) {
-      const co = pliki[i].split('_')[1] ?? 'kolor', t = (s[co] = new THREE.Texture(o)); t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
+      const co = pliki[i].split(/[_.]/)[1] ?? 'kolor', t = (s[co] = new THREE.Texture(o)); t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
       if (nazwa === 'niebo') { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else { t.wrapT = THREE.RepeatWrapping; if (co === 'kolor') t.colorSpace = THREE.SRGBColorSpace; }
       rysownik.initTexture(t); o.close(); await new Promise((r) => setTimeout(r, 40)); // po jednej teksturze, żeby gra się nie zacięła
     }

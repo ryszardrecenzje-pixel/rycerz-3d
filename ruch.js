@@ -4,6 +4,9 @@ import { odsun, zapadniaW } from './swiat.js';
 import { PULAPKA } from './dane.js';
 const { PI, sin, cos, min, max, abs, sqrt, acos, asin, atan2, hypot, random, floor } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), gladko = (t) => { t = max(0, min(1, t)); return t * t * (3 - 2 * t); };
 
+// Wymiary szkieletu w metrach dla wzrostu 1,85. Te same liczby stoją w narzedzia/piecz.mjs, który przygotował modele/ludzie.bin.
+export const WYM = { biodra: 0.95, bark: [0.2, 0.546], ramie: 0.286, chwyt: [0.03, 0.374, 0.038], noga: [0.108, -0.005], udo: 0.4, golen: 0.475, kostka: 0.087, szyja: 0.68, helm: [-0.035, 0.03, 1.06], katBark: 0.736, katLok: 0.77, katNoga: 0.122, katUdo: -0.04, katKol: 0.075 };
+
 // Podłoże pod punktem: nad otwartą zapadnią i dla tego, co już wpadło, jest nim dno dołu.
 export const teren = { otwarta: () => false };
 export function podloga(q) { const p = zapadniaW(q.x, q.z); return p && (q.y < -0.35 || teren.otwarta(p)) ? -PULAPKA.zapadnia.gleb : 0; }
@@ -42,6 +45,7 @@ export function poza(p, a, c) {
 // Klucze przenoszenia nogi: [w przód (ułamek długości podparcia), wysokość, palce w dół]
 const PRZENOS = [[-0.64, 0.2, 0.75], [-0.72, 0.4, 1.15], [-0.36, 0.52, 1.0], [0.2, 0.4, 0.45], [0.47, 0.19, 0], [0.36, 0.085, -0.08]];
 const cykl = (v) => max(0.56, 0.86 - v * 0.045), podparcie = (v) => max(0.18, min(0.42, 0.9 / (v * cykl(v))));
+const kierZ = (a) => atan2(sin(a), cos(a));
 // u: 0..1 od postawienia stopy do następnego postawienia
 function kostka(u, pod) {
   if (u < pod) { const t = u / pod, o = gladko((t - 0.5) / 0.5); return [0.36 - t, 0.085 + 0.115 * o, 0.75 * o]; }
@@ -50,13 +54,13 @@ function kostka(u, pod) {
 }
 // Kołysanie bioder w biegu: najniżej w połowie podparcia, najwyżej w locie.
 export const podskok = (p) => -0.027 * (p.bieg ?? 0) * cos(2 * p.faza - PI - 2 * PI * podparcie(max(2, hypot(p.sx ?? 0, p.sz ?? 0))));
-const cel2 = V(), L1 = 0.43, L2 = 0.435, hw = V(), cw = V();
+const cel2 = V(), L1 = WYM.udo, L2 = WYM.golen, hw = V(), cw = V();
 export function stawiajStopy(p, a, dt) {
-  const G = p.grupa, sk = G.scale.x, ky = G.rotation.y + p.cialo.rotation.y, v = hypot(p.vx, p.vz), idzie = v > 0.35, T = max(0.2, 0.44 - v * 0.04), rozkrok = idzie ? 0 : a.rodzaj ? 0.24 : 0.13, S = (p.stopy ??= {});
+  const G = p.grupa, sk = G.scale.x, ky = G.rotation.y + p.cialo.rotation.y, v = hypot(p.sx ?? 0, p.sz ?? 0), idzie = v > 0.35, T = max(0.2, 0.44 - v * 0.04), rozkrok = idzie ? 0 : a.rodzaj ? 0.24 : 0.13, S = (p.stopy ??= {});
   p.slady = [];
   const vb = hypot(p.sx ?? 0, p.sz ?? 0), biegnie = vb > (p.bieg > 0.5 ? 1.9 : 2.5) && a.rodzaj !== 'cios' && a.rodzaj !== 'kop' && a.rodzaj !== 'rzut', b = (p.bieg = max(0, min(1, (p.bieg ?? 0) + (biegnie ? dt : -dt) * 7)));
-  const pod = podparcie(max(2, vb)), dl = min(0.9, vb * pod * cykl(vb)) / sk, kier = atan2(p.sx ?? 0, p.sz ?? 0) - ky, wprzod = max(0, cos(kier)), faza0 = p.faza; if (b > 0) p.faza += (dt * 2 * PI) / cykl(vb);
-  const dom = (n, z) => { const b = (n === 'P' ? -1 : 1) * 0.115 * sk * p.gruby, f = (n === 'P' ? -rozkrok : rozkrok) * sk; return [G.position.x + cos(ky) * b + sin(ky) * f + p.vx * z, G.position.z - sin(ky) * b + cos(ky) * f + p.vz * z]; };
+  const pod = podparcie(max(2, vb)), dl = min(0.9, vb * pod * cykl(vb)) / sk, kier = atan2(p.sx ?? 0, p.sz ?? 0) - ky, wprzod = max(0, cos(kier)), skr = b * max(-0.65, min(0.65, abs(kierZ(kier)) < PI / 2 ? kierZ(kier) : kierZ(kier + PI))), faza0 = p.faza; if (b > 0) p.faza += (dt * 2 * PI) / cykl(vb);
+  const dom = (n, z) => { const b = (n === 'P' ? -1 : 1) * 0.115 * sk * p.gruby, f = (n === 'P' ? -rozkrok : rozkrok) * sk; return [G.position.x + cos(ky) * b + sin(ky) * f + (p.sx ?? 0) * z, G.position.z - sin(ky) * b + cos(ky) * f + (p.sz ?? 0) * z]; };
   const blad = {}; for (const n of ['P', 'L']) { const [x, z] = dom(n, 0), q = (S[n] ??= { x, z, y: 0, t: 1, kat: ky }); blad[n] = hypot(q.x - x, q.z - z); if (blad[n] > 1.7) { Object.assign(q, { x, z, t: 1 }); blad[n] = 0; } }
   const prog = idzie ? min(0.55, 0.12 + v * T * 0.42) : 0.13;
   for (const [n, m] of blad.P > blad.L ? [['P', 'L'], ['L', 'P']] : [['L', 'P'], ['P', 'L']]) if (S[n].t >= 1 && S[m].t > (v > 3 ? 0.72 : 0.97) && (blad[n] > prog || abs(atan2(sin(ky - S[n].kat), cos(ky - S[n].kat))) > 0.7)) { Object.assign(S[n], { ox: S[n].x, oz: S[n].z, okat: S[n].kat, t: 0 }); break; }
@@ -67,15 +71,17 @@ export function stawiajStopy(p, a, dt) {
       q.t = min(1, q.t + dt / (idzie ? T : 0.24)); const [x, z] = dom(n, idzie ? T * (1 - q.t) + T * 0.5 : 0), e = gladko(q.t); q.x = q.ox + (x - q.ox) * e; q.z = q.oz + (z - q.oz) * e; q.y = sin(q.t * PI) * (0.06 + min(0.2, v * 0.04)) * sk; q.kat = ky; palce = sin(q.t * PI * 2) * 0.35 * min(1, v / 3);
       if (b === 0) p.faza = (p.krokow ?? 0) * PI * 2 + (n === 'P' ? -PI / 2 : PI / 2) + PI * q.t; if (q.t >= 1) { q.y = 0; if (n === 'L') p.krokow = (p.krokow ?? 0) + 1; if (b < 0.5) p.slady.push({ x: q.x, z: q.z, kat: ky }); }
     }
-    hw.set(q.x, G.position.y + q.y + 0.085 * sk, q.z); const biodro = p['noga' + n].position, d = p.cialo.worldToLocal(hw).sub(biodro);
+    hw.set(q.x, G.position.y + q.y + WYM.kostka * sk, q.z); const biodro = p['noga' + n].position, d = p.cialo.worldToLocal(hw).sub(biodro);
     if (b > 0) {
-      const lad = n === 'P' ? PI / 2 : PI * 1.5, obieg = (f) => { const q = (f - lad) / (2 * PI); return q - floor(q); }, u = obieg(p.faza), [x, y, w] = kostka(u, pod), h = 0.085 + (y - 0.085) * (0.45 + 0.55 * wprzod);
+      const lad = n === 'P' ? PI / 2 : PI * 1.5, obieg = (f) => { const q = (f - lad) / (2 * PI); return q - floor(q); }, u = obieg(p.faza), [x, y, w] = kostka(u, pod), h = WYM.kostka + (y - 0.085) * (0.45 + 0.55 * wprzod);
       if (u < obieg(faza0) && b > 0.5) p.slady.push({ x: G.position.x + sin(kier + ky) * 0.36 * dl * sk, z: G.position.z + cos(kier + ky) * 0.36 * dl * sk, kat: ky });
       d.lerp(cel2.set(sin(kier) * x * dl - biodro.x * 0.35, h - p.cialo.position.y - biodro.y, cos(kier) * x * dl), b); palce += (w * wprzod - palce) * b;
     }
-    const D = max(0.35, min(0.858, d.length())); brak = max(brak, (d.length() - 0.85) * (1 - b));
+    // Przy biegu w bok całe nogi skręcają w stronę ruchu, inaczej krzyżowałyby się i wyginały na boki.
+    const cs = cos(skr), ss = sin(skr), dx = d.x * cs - d.z * ss; d.z = d.x * ss + d.z * cs; d.x = dx;
+    const D = max(0.35, min(0.868, d.length())); brak = max(brak, (d.length() - 0.864) * (1 - b));
     const a1 = acos(min(1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D))), kol = PI - acos(max(-1, min(1, (L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2)))), th = atan2(-d.z, -d.y) - a1;
-    p['noga' + n].rotation.set(th, 0, asin(max(-0.6, min(0.6, d.x / d.length())))); p['kolano' + n].rotation.x = kol; p['stopa' + n].rotation.x = -(th + kol) - p.cialo.rotation.x + palce;
+    p['noga' + n].rotation.set(th, skr, asin(max(-0.6, min(0.6, d.x / d.length())))); p['kolano' + n].rotation.x = kol; p['stopa' + n].rotation.x = -(th + kol) - p.cialo.rotation.x + palce;
   }
   p.obnizenie = max(0, min(0.15, (p.obnizenie ?? 0) + (brak > 0 ? brak * 0.5 : -dt * 0.35)));
 }
@@ -85,11 +91,11 @@ const DOL = V(0, -1, 0), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(
 const KON = { P: ['ramieP', 'lokiecP', 'nogaP', 'kolanoP'], L: ['ramieL', 'lokiecL', 'nogaL', 'kolanoL'] };
 export function rozluznij(p, vx, vy, vz) {
   p.grupa.updateMatrixWorld(true); const sk = p.grupa.scale.x, pt = {}, w = (n, o, x, y, z) => { const q = o.localToWorld(V(x, y, z)); pt[n] = { p: q, s: q.clone(), r: 0.07 * sk }; };
-  const stw = (n) => p[n].parent; w('mied', p.cialo, 0, 0, 0); w('klata', p.tulow, 0, 0.42, 0); w('leb', p.tulow, 0, 0.76, 0.02); pt.mied.r = pt.klata.r = 0.14 * sk; pt.leb.r = 0.11 * sk;
-  for (const n of ['P', 'L']) { const z = n === 'P' ? -1 : 1; w('bark' + n, p.tulow, z * 0.215 * p.gruby, 0.425, 0); w('biodro' + n, p.cialo, z * 0.092 * p.gruby, -0.04, 0); w('lok' + n, stw('ramie' + n) ? p['ramie' + n] : p.tulow, 0, -0.29, 0); w('dl' + n, stw('lokiec' + n) ? p['lokiec' + n] : p.tulow, 0, -0.3, 0); w('kol' + n, p['noga' + n], 0, -0.43, 0); w('st' + n, stw('kolano' + n) ? p['kolano' + n] : p['noga' + n], 0, stw('kolano' + n) ? -0.43 : -0.86, 0); }
+  const stw = (n) => p[n].parent; w('mied', p.cialo, 0, 0, 0); w('klata', p.tulow, 0, 0.5, 0); w('leb', p.tulow, 0, 0.8, 0.03); pt.mied.r = pt.klata.r = 0.14 * sk; pt.leb.r = 0.11 * sk;
+  for (const n of ['P', 'L']) { const z = n === 'P' ? -1 : 1; w('bark' + n, p.tulow, z * WYM.bark[0], WYM.bark[1], 0); w('biodro' + n, p.cialo, z * WYM.noga[0], WYM.noga[1], 0); w('lok' + n, stw('ramie' + n) ? p['ramie' + n] : p.tulow, 0, -WYM.ramie, 0); w('dl' + n, stw('lokiec' + n) ? p['lokiec' + n] : p.tulow, 0, -0.35, 0); w('kol' + n, p['noga' + n], 0, -L1, 0); w('st' + n, stw('kolano' + n) ? p['kolano' + n] : p['noga' + n], 0, stw('kolano' + n) ? -L2 : -L1 - L2, 0); }
   const wz = [], l = (a, b, min2 = 0) => wz.push([pt[a], pt[b], min2 ? min2 * sk : pt[a].p.distanceTo(pt[b].p), !!min2]), T = ['mied', 'klata', 'barkP', 'barkL', 'biodroP', 'biodroL']; for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) l(T[i], T[j]);
   l('leb', 'klata'); l('leb', 'barkP', 0.3); l('leb', 'barkL', 0.3); l('leb', 'mied', 0.62);
-  for (const n of ['P', 'L']) { wz.push([pt['bark' + n], pt['lok' + n], 0.29 * sk]); wz.push([pt['lok' + n], pt['dl' + n], 0.3 * sk]); wz.push([pt['biodro' + n], pt['kol' + n], 0.43 * sk]); wz.push([pt['kol' + n], pt['st' + n], 0.43 * sk]); l('st' + n, 'biodro' + n, 0.4); l('dl' + n, 'bark' + n, 0.22); l('lok' + n, 'mied', 0.2); l('kol' + n, 'klata', 0.42); } l('kolP', 'kolL', 0.15); l('stP', 'stL', 0.12);
+  for (const n of ['P', 'L']) { wz.push([pt['bark' + n], pt['lok' + n], WYM.ramie * sk]); wz.push([pt['lok' + n], pt['dl' + n], 0.35 * sk]); wz.push([pt['biodro' + n], pt['kol' + n], L1 * sk]); wz.push([pt['kol' + n], pt['st' + n], L2 * sk]); l('st' + n, 'biodro' + n, 0.4); l('dl' + n, 'bark' + n, 0.22); l('lok' + n, 'mied', 0.2); l('kol' + n, 'klata', 0.42); } l('kolP', 'kolL', 0.15); l('stP', 'stL', 0.12);
   const h = 1 / 120; for (const [n, q] of Object.entries(pt)) { const g = 0.45 + 0.75 * max(0, q.p.y - 0.2); q.s.x -= (vx * g + (random() - 0.5) * 0.6) * h; q.s.z -= (vz * g + (random() - 0.5) * 0.6) * h; q.s.y -= vy * h * (n.startsWith('st') ? 0.6 : 1); }
   p.rag = { pt, wz, t: 0, zapas: 0, uderzyl: false }; p.grupa.rotation.set(0, 0, 0);
 }
@@ -133,12 +139,12 @@ export const OSTRZE = { miecz: [0.25, 1.06], topor: [0.62, 0.98], maczuga: [0.5,
 
 // ---------- łuk ----------
 // Ustawia rękę tak, żeby dłoń była w punkcie cel, a łokieć wychylał się w stronę lok (oba w świecie). waga: 0 zostawia pozę, 1 prowadzi rękę całkiem.
-const KL = 0.29, KP = 0.3125, D1 = V(), D2 = V(), D3 = V(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
+const KL = WYM.ramie, KP = 0.376, D1 = V(), D2 = V(), D3 = V(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
 function prowadzReke(p, n, cel, lok, waga) {
   const r = p['ramie' + n], l = p['lokiec' + n], T = r.parent; T.updateWorldMatrix(true, false); T.worldToLocal(D1.copy(cel)).sub(r.position);
   const d = max(0.14, min(KL + KP - 0.004, D1.length())), a = acos(max(-1, min(1, (KL * KL + d * d - KP * KP) / (2 * KL * d)))); D1.normalize(); T.getWorldQuaternion(QA).invert(); D2.copy(lok).applyQuaternion(QA); D2.addScaledVector(D1, -D2.dot(D1)).normalize();
   const u = D3.copy(D1).multiplyScalar(cos(a)).addScaledVector(D2, sin(a)), f = D1.multiplyScalar(d).addScaledVector(u, -KL).normalize(), zg = acos(max(-1, min(1, f.dot(u))));
-  Y.copy(u).negate(); Z.copy(f).addScaledVector(u, -f.dot(u)).normalize(); X.crossVectors(Y, Z); r.quaternion.slerp(QB.setFromRotationMatrix(M.makeBasis(X, Y, Z)), waga); l.rotation.x += (-zg - l.rotation.x) * waga;
+  Y.copy(u).negate(); Z.copy(f).addScaledVector(u, -f.dot(u)).normalize(); X.crossVectors(Y, Z); r.quaternion.slerp(QB.setFromRotationMatrix(M.makeBasis(X, Y, Z)), waga); l.rotation.x += (0.1 - zg - l.rotation.x) * waga;
 }
 const F = V(), BOK = V(), GORA = V(), LEWA = V(), PRAWA = V(), NOK = V(), KOL = V();
 // Kolejno: dłoń sięga po strzałę za bark, zakłada ją na cięciwę, ciągnie do policzka; po strzale odskakuje w tył, a cięciwa jeszcze drga.
@@ -155,7 +161,7 @@ export function prowadzLuk(p, a, dt, napnij) {
   p.dlonL.rotation.set(0, 0, 0); p.dlonL.updateWorldMatrix(true, false); p.dlonL.getWorldQuaternion(QB).invert(); baza.quaternion.slerp(QB.multiply(QA), waga); baza.updateWorldMatrix(true, false);
   NOK.set(0, 0, -0.13 - 0.58 * ciag); baza.localToWorld(NOK);
   if (n) { // dłoń: bark -> kołczan -> cięciwa
-    p.tulow.localToWorld(KOL.set(-0.13 * p.gruby, 0.6, -0.17)); const z = gladko((n - 0.1) / 0.2); PRAWA.copy(KOL).lerp(NOK, z); PRAWA.addScaledVector(BOK, -sin(z * PI) * 0.16 * sk).addScaledVector(F, -0.015 * sk);
+    p.tulow.localToWorld(KOL.set(-0.13, 0.68, -0.18)); const z = gladko((n - 0.1) / 0.2); PRAWA.copy(KOL).lerp(NOK, z); PRAWA.addScaledVector(BOK, -sin(z * PI) * 0.16 * sk).addScaledVector(F, -0.015 * sk);
   } else PRAWA.copy(LEWA).addScaledVector(F, (-0.77 - 0.16 * gladko((0.5 - po) * 7)) * sk).addScaledVector(BOK, -0.12 * gladko((0.5 - po) * 7) * sk);
   prowadzReke(p, 'P', PRAWA, D3.copy(BOK).multiplyScalar(-1 - 0.2 * ciag).addScaledVector(F, -0.5 - 1.1 * ciag).addScaledVector(GORA, 0.05 - 0.45 * ciag), waga);
   const naC = n > 0.28; napnij(baza, n ? ciag : szarp * 0.12, n > 0.1 ? (naC ? NOK.set(0, 0, -0.13 - 0.58 * ciag) : baza.worldToLocal(NOK.copy(PRAWA))) : null, naC ? 0 : 1 - gladko((n - 0.1) / 0.18));

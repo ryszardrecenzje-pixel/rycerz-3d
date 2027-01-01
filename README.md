@@ -21,4 +21,5 @@ Graj: https://ryszardrecenzje-pixel.github.io/rycerz-3d/
 - `ruch.js`: krzywe ciosów, stawianie stóp, ragdoll, smuga za ostrzem
 - `arena.js`, `bronie.js`, `czastki.js`, `dzwiek.js`: arena, broń, cząstki, dźwięk
 - `skany.js`, `skany/`: skany materiałów i nieba z [Poly Haven](https://polyhaven.com) (CC0): medieval_blocks_02, dry_ground_01, medieval_wood, rusty_metal_02, brown_leather, kloofendal_48d_partly_cloudy_puresky, clay_roof_tiles_02, rough_linen, wood_table_001; modele 3D (w `modele.bin`): antique_estoc, ornate_medieval_mace, wooden_axe, kite_shield, wine_barrel_01, large_castle_door
+- `ludzie.js`, `modele/`, `skany/cera*`, `skany/twarz*`, `skany/long01*`: ciała, skóry, oczy i włosy z [MakeHuman](https://www.makehumancommunity.org) (CC0), przygotowane skryptem `narzedzia/piecz.mjs`
 - `vendor/`: Three.js (licencja MIT)
