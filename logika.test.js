@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu, celZPomoca, namierz, wybierzDar } from './logika.js';
+import { nowySwiat, krok, dodajWroga, bronGracza, punktCelu, celZPomoca, namierz, wybierzDar, dodajGracza, przewiduj } from './logika.js';
+import { pakujWe, czytajWe, wezWejscia, dodajWejscia, pakujStan, czytajStan, wpiszStan, plyn } from './pakiet.js';
 import { domyslne, przypisz, odczytaj, akcjaKodu, zajety } from './klawisze.js';
 import { PRZESZKODY, PULAPKI, DZIELNICE, przeszkodaW, zaslona, wPulapce, odsun } from './swiat.js';
 import { BECZKI, BRAMY, PULAPKA, ARENA, FILARY, BRONIE, DARY, skladFali } from './dane.js';
@@ -249,4 +250,40 @@ test('pułapki ranią gracza i wrogów, unik i skok ratują, osłona zatrzymuje 
 test('szarża bossa w mur ogłusza go i odsłania', () => {
   const { s, g, w } = pojedynek(['miecz'], 'czarny', 5), f = PRZESZKODY[0], k = Math.atan2(f.x, f.z), R = Math.hypot(f.x, f.z) - 4; Object.assign(w, { x: Math.sin(k) * R, z: Math.cos(k) * R, kat: k, szarza: 0.85 }); Object.assign(g, { x: -5, z: -5 });
   biegnij(s, 30); assert.ok(w.ogluszony > 0.5 && w.odslona > 0 && w.szarza === 0);
+});
+
+// ---------- gra we dwoje ----------
+test('we dwoje: poległego podnosi towarzysz, koniec dopiero gdy padną obaj', () => {
+  const { s, w, g } = pojedynek(['miecz'], 'piechur', 20), k = dodajGracza(s); w.x = w.z = 0; w.hp = 1e9; g.x = 10; g.z = 5; k.x = 10; k.z = 6; k.hp = 0;
+  biegnij(s, 60); assert.equal(s.stan, 'walka'); assert.ok(k.ratunek > 0.2 && k.hp === 0); biegnij(s, 150); assert.ok(k.hp > 0); assert.equal(s.gracz, g);
+  k.hp = g.hp = 0; krok(s, DT); assert.equal(s.stan, 'koniec'); assert.ok(s.zdarzenia.some((e) => e.typ === 'koniec'));
+});
+test('we dwoje: wrogowie dzielą się między rycerzy, każdy dostaje własny dar', () => {
+  const s = nowySwiat(ziarno(3)), k = dodajGracza(s); Object.assign(s, { stan: 'walka', fala: 1, kolejka: [], lezace: [], beczki: [] }); s.gracz.x = -8; k.x = 8; k.hp = s.gracz.hp = 1e6;
+  for (const x of [-7, -6, 6, 7]) dodajWroga(s, 'piechur', { x, z: 1 }); krok(s, DT); assert.deepEqual(s.wrogowie.map((w) => w.cel.nr), [0, 0, 1, 1]);
+  const h = k.hp; biegnij(s, 300); assert.ok(k.hp < h && s.gracz.hp < 1e6);
+  s.dary = ['sila', 'zdrowie', 'krew']; wybierzDar(s, 0); wybierzDar(s, 0); assert.ok(s.dary); assert.ok(Math.abs(s.gracz.mod.rany - 1.18) < 1e-9); wybierzDar(s, 2, k); assert.equal(s.dary, null); assert.equal(k.mod.kradziez, 5);
+  assert.ok(skladFali(6, 2).length > skladFali(6).length);
+});
+test('sieć: gość z opóźnieniem widzi siebie tam, gdzie gospodarz', () => {
+  const s = nowySwiat(ziarno(9)), q = nowySwiat(ziarno(9)), kol = { we: [], ack: 0, pusto: 0 }, historia = [], doG = [], odG = []; dodajGracza(s); s.licznik = 0.2; for (const g of s.gracze) g.hp = g.hpMax = 1e6;
+  wpiszStan(q, czytajStan(JSON.parse(pakujStan(s, { ack: 0, gra: 1, stoi: '', zdarzenia: [] }))), historia, DT);
+  let n = 0, naj = 0, zd = [], smierci = 0; const poz = [];
+  for (let i = 0; i < 1500; i++) {
+    const t = pakujWe({ dx: Math.sin(i / 60), dz: Math.cos(i / 47), kat: i / 50, cel: { x: 0, y: 1, z: 0 }, atak: i % 9 === 0, unik: i % 140 === 0, skok: i % 200 === 50, miejsce: 0 }), we = czytajWe(t);
+    n++; historia.push({ n, we }); przewiduj(q, DT, we); poz[n] = [q.gracz.x, q.gracz.z]; doG.push([i + 4 + (i % 7), { n, l: [t] }]); plyn(q, DT);
+    while (doG[0]?.[0] <= i) dodajWejscia(kol, doG.shift()[1]);
+    krok(s, DT, {}, wezWejscia(kol)); zd.push(...s.zdarzenia); smierci += s.zdarzenia.filter((e) => e.typ === 'smierc').length;
+    if (i % 2) { odG.push([i + 5, pakujStan(s, { ack: kol.ack, gra: 1, stoi: '', zdarzenia: zd })]); zd = []; }
+    if (kol.ack) naj = Math.max(naj, Math.hypot(poz[kol.ack][0] - s.gracze[1].x, poz[kol.ack][1] - s.gracze[1].z));
+    while (odG[0]?.[0] <= i) wpiszStan(q, czytajStan(JSON.parse(odG.shift()[1])), historia, DT);
+  }
+  assert.ok(naj < 0.6, `rozjazd ${naj}`); assert.ok(historia.length < 30); assert.ok(smierci > 0); assert.equal(q.wrogowie.length > 0, true); assert.ok(pakujStan(s, { ack: 0, gra: 1, stoi: '', zdarzenia: [] }).length < 9000);
+});
+test('sieć: śmieci z cudzego komputera nie psują gry', () => {
+  for (const d of [null, 5, {}, { r: 'stan' }, { r: 'stan', g: [1] }]) assert.equal(czytajStan(d), null);
+  const d = czytajStan({ r: 'stan', g: [null, { x: 'a', hp: null, bronie: ['<b>', 'miecz', '__proto__'], akcja: { rodzaj: 'cios', ruch: 'constructor', t: {} }, mod: 7 }], w: [['toString'], 3, ['piechur', 'x']], i: [[], ['miecz', 1, 0, 'x']], o: [null], b: [1], t: 'x', e: [null, 4], d: ['constructor'], ko: 1e12 });
+  assert.deepEqual(d.gracze[1].bronie, ['miecz']); assert.equal(d.gracze[1].akcja.ruch, 'prawo'); assert.equal(d.wrogowie.length, 1); assert.deepEqual(d.dary, []); assert.equal(d.kolejka, 500);
+  const q = nowySwiat(ziarno(1)); wpiszStan(q, d, [{ n: 1, we: czytajWe([0, 1, 0, 0, 0, 0, 1, 0]) }], DT); plyn(q, DT); assert.ok(Number.isFinite(q.gracz.x));
+  assert.equal(czytajWe([1, NaN, 0, 0, 0, 0, 0, 0]), null); assert.equal(czytajWe('x'), null); const k = { we: [], ack: 0, pusto: 0 }; dodajWejscia(k, { n: 'x', l: [1, {}] }); assert.equal(k.we.length, 0);
 });

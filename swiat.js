@@ -81,7 +81,7 @@ const przeszkodaNaLinii = (a, b) => [0.35, 0.7, 1].some((t) => przeszkodaW(a.x +
 // Kąt, w którym trzeba iść, żeby dojść do gracza. Pole odświeża się cztery razy na sekundę.
 export function kierunek(s, w, smialy) {
   const g = s.gracz, prosto = atan2(g.x - w.x, g.z - w.z); if (wolnaDroga(w, g, smialy)) return prosto;
-  const k = smialy ? 'smiale' : 'ostrozne', p = ((s.pola ??= {})[k] ??= { do: -1 }); if (s.czas >= p.do) { p.dal = policzPole(g, smialy); p.do = s.czas + 0.25; }
+  const k = (smialy ? 'smiale' : 'ostrozne') + (g.nr ?? 0), p = ((s.pola ??= {})[k] ??= { do: -1 }); if (s.czas >= p.do) { p.dal = policzPole(g, smialy); p.do = s.czas + 0.25; }
   let c = nrPola(w.x, w.z), cel = -1;
   for (let i = 0; i < 6; i++) { let naj = i ? p.dal[c] : 65535, n = -1; // pierwszy krok nie może ścinać rogu, drogę dalej skracamy po prostej
     for (const [dx, dz] of SASIEDZI) { const q = c + dx + dz * B; if (q >= 0 && q < POLA && p.dal[q] < naj && (i || !przeszkodaNaLinii(w, { x: SX(q), z: SZ(q) }))) { naj = p.dal[q]; n = q; } } if (n < 0 || (i > 0 && !wolnaDroga(w, { x: SX(n), z: SZ(n) }, smialy, 0.4, 0))) break; c = cel = n; }

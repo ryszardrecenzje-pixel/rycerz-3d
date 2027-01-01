@@ -116,6 +116,7 @@ export function scal(g) {
 // ---------- stroje ----------
 export const STROJE = {
   rycerz:  { stal: '#8f969f', okucie: '#c0913a', tkanina: '#173a7a', znak: '#c99a3c', zbroja: 'plytowa', helm: 'przylbica', pioro: '#a3161a', tarcza: true, plaszcz: [0.56, 1.12] },
+  towarzysz: { stal: '#8f969f', okucie: '#b9bdc4', tkanina: '#1f5a2c', znak: '#d8d2c0', zbroja: 'plytowa', helm: 'przylbica', pioro: '#d9a520', tarcza: true, plaszcz: [0.56, 1.12] },
   piechur: { stal: '#77756f', matowa: true, okucie: '#5d5a55', tkanina: '#6e1f1a', znak: '#c8b48a', zbroja: 'kolcza', helm: 'kapalin', tarcza: true },
   lucznik: { tkanina: '#34482a', znak: '#1e2a18', zbroja: 'skorzana', helm: 'kaptur', wlosy: '#5a3a1e', pikowana: '#6f6246' },
   osilek:  { stal: '#5f5b57', matowa: true, okucie: '#3f3b38', tkanina: '#4d3520', znak: '#2a1a10', zbroja: 'naga', helm: 'nosal', gruby: 1.24, wlosy: '#3b1f0f' },

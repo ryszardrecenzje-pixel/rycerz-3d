@@ -67,11 +67,13 @@ export const GARDA = 3; // tyle lekkich ciosów wytrzymuje tarcza wroga; mocny c
 export const CIECIE = { ponizej: 0.6, szansa: 0.45, krwawienie: 6, rany: 0.4, zasieg: 1.5 };
 export const ASYSTA = { kat: 0.16, zasieg: 9 }; // o ile radianów celownik może minąć wroga
 export const FALA = { przerwa: 11, naraz: 9, coBoss: 5, hp: 0.08, rany: 0.05, leczenie: 20 };
+// Gra we dwoje: więcej wrogów, twardsi bossowie; poległego podnosi się, stojąc obok niego.
+export const RAZEM = { wrogow: 1.5, hpBossa: 1.6, zasieg: 1.8, czas: 3, wstaje: 0.4 };
 export const LUPY = { bron: 0.35, mikstura: 0.14, leczy: 30, strzaly: 4, limitBroni: 10 };
 
 const BOSSOWIE = ['czarny', 'kat', 'krol'];
-export function skladFali(n) {
-  const l = [], ile = 3 + Math.floor(n * 1.6);
+export function skladFali(n, osob = 1) {
+  const l = [], ile = Math.round((3 + Math.floor(n * 1.6)) * (osob > 1 ? RAZEM.wrogow : 1));
   for (let i = 0; i < ile; i++) l.push(n >= 4 && i % 5 === 4 ? 'osilek' : n >= 2 && i % 3 === 2 ? 'lucznik' : n >= 3 && i % 4 === 1 ? 'tarczownik' : n >= 5 && i % 4 === 3 ? 'wlocznik' : n >= 6 && i % 6 === 0 ? 'berserk' : 'piechur');
   if (n % FALA.coBoss === 0) { const k = n / FALA.coBoss; l.splice(2, 0, BOSSOWIE[(k - 1) % 3]); if (k > 3) l.push(BOSSOWIE[k % 3]); }
   return l;

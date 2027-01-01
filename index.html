@@ -33,11 +33,12 @@
   h1 { margin: 0; color: var(--zloto); font-size: 40px; line-height: 1.15; } p { margin: 10px 0; }
   #klawisze { columns: 2; margin: 6px 0; font-size: 14px; line-height: 1.2; } #klawisze div { display: flex; gap: 5px; align-items: center; break-inside: avoid; padding: 2px 0; } #klawisze span { margin-left: 5px; } #klawiszeInfo { color: var(--zloto); margin-left: 8px; } @media (max-width: 700px) { #klawisze, #ciosy { columns: 1; } }
   #menu #klawisze button, #menu #klawiszeReset { font: bold 13px Georgia, serif; padding: 3px 8px; background: #fff2; border-color: #fff4; color: var(--tekst); } #menu #klawisze button { min-width: 40px; white-space: nowrap; } #menu #klawisze button:hover, #menu #klawiszeReset:hover { border-color: var(--zloto); } #menu #klawisze .on { background: var(--zloto); color: #1b1612; }
+  #razem { margin: 8px 0; padding: 8px 12px; border: 1px solid #e0b86066; } #razem [hidden] { display: none; } #menu #razem button { font-size: 15px; padding: 5px 14px; } #razem button:disabled { opacity: .5; } #kod { font: bold 16px Georgia, serif; padding: 5px 8px; text-transform: uppercase; letter-spacing: 2px; background: #2a1d12; color: var(--tekst); border: 1px solid var(--zloto); } #kod::placeholder { text-transform: none; letter-spacing: 0; } #zaproszenie b { font-size: 22px; letter-spacing: 3px; color: var(--zloto); user-select: all; } #razemInfo { color: var(--zloto); }
   #dol { position: sticky; bottom: -12px; padding: 6px 0 12px; margin-bottom: -12px; background: #17120d; }
   select { font: 15px Georgia, serif; padding: 6px; background: #2a1d12; color: var(--tekst); border: 1px solid var(--zloto); }
   button { font: bold 19px Georgia, serif; padding: 11px 28px; background: #8f1f1a; color: #fff3dc; border: 1px solid var(--zloto); cursor: pointer; } button:focus-visible { outline: 3px solid #fff; }
 </style>
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=10", "./logika.js": "./logika.js?v=10", "./postac.js": "./postac.js?v=10", "./bronie.js": "./bronie.js?v=10", "./arena.js": "./arena.js?v=10", "./grafika.js": "./grafika.js?v=10", "./czastki.js": "./czastki.js?v=10", "./ruch.js": "./ruch.js?v=10", "./skany.js": "./skany.js?v=10", "./dzwiek.js": "./dzwiek.js?v=10", "./klawisze.js": "./klawisze.js?v=10", "./swiat.js": "./swiat.js?v=10", "./dekoracje.js": "./dekoracje.js?v=10" } }</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "./dane.js": "./dane.js?v=11", "./logika.js": "./logika.js?v=11", "./postac.js": "./postac.js?v=11", "./bronie.js": "./bronie.js?v=11", "./arena.js": "./arena.js?v=11", "./grafika.js": "./grafika.js?v=11", "./czastki.js": "./czastki.js?v=11", "./ruch.js": "./ruch.js?v=11", "./skany.js": "./skany.js?v=11", "./dzwiek.js": "./dzwiek.js?v=11", "./klawisze.js": "./klawisze.js?v=11", "./swiat.js": "./swiat.js?v=11", "./siec.js": "./siec.js?v=11", "./pakiet.js": "./pakiet.js?v=11", "./dekoracje.js": "./dekoracje.js?v=11" } }</script>
 </head>
 <body>
 <div class="hud" id="szal"><b></b><div class="pasek"><i></i></div></div>
@@ -57,6 +58,7 @@
   <h1 id="tytul">Arena Rycerza</h1>
   <p id="opis">Stoisz sam pośrodku areny. Podnieś broń, przetrwaj 15 fal i pokonaj Króla Popiołów, by zdobyć koronę.</p>
   <p>Rycerz sam zwraca się do wroga. Ciosy i uniki zużywają kondycję (zielony pasek). Tarcza podniesiona tuż przed ciosem go odbija i odsłania wroga. Beczki wybuchają, kolce, ogień i wahadła ranią każdego, także wrogów, a mur chroni przed ciosem i strzałą.</p>
+  <div id="razem"><b>Gra ze znajomym</b> <button id="stworz">Zaproś znajomego</button> <span id="dolaczanie">albo <input id="kod" maxlength="8" size="9" placeholder="kod" autocomplete="off" spellcheck="false" aria-label="Kod zaproszenia"> <button id="dolacz">Dołącz</button></span> <span id="zaproszenie" hidden>Kod: <b></b> <button id="kopiuj">Kopiuj link</button></span> <button id="rozlacz" hidden>Zakończ wspólną grę</button> <span id="razemInfo" role="status"></span><br><small>Obie osoby logują się kontem Google. Komputery łączą się bezpośrednio, więc widzą nawzajem swój adres IP.</small></div>
   <b>Sterowanie</b> <small id="klawiszeInfo" role="status"></small>
   <div id="klawisze"></div>
   <p><small>Mysz obraca kamerę, kółko zmienia broń, Esc to pauza.</small> <button id="klawiszeReset">Przywróć domyślne</button></p>
@@ -64,6 +66,6 @@
   <div id="ciosy"><div><kbd data-k="atak atak atak atak"></kbd> seria z obrotem</div><div><kbd data-k="atak mocny"></kbd> przeszycie</div><div><kbd data-k="atak atak mocny"></kbd> podrzut, bij dalej w locie</div><div><kbd data-k="atak atak atak mocny"></kbd> wir śmierci</div><div><kbd data-k="atak atak kop"></kbd> kop z obrotu</div><div><kbd data-k="skok atak"></kbd> grom z nieba</div><div><kbd data-k="unik atak"></kbd> cios z uniku</div></div>
   <div id="dol"><button id="graj">Wejdź na arenę</button> <label>Grafika: <select id="grafika"><option value="auto">automatyczna</option><option value="ultra">ultra (mocna karta)</option><option value="szybka">szybka</option></select></label> <span id="rekord"></span></div>
 </div></div>
-<script type="module" src="gra.js?v=10"></script>
+<script type="module" src="gra.js?v=11"></script>
 </body>
 </html>

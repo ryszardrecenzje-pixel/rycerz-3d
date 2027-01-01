@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { PRZESZKODY, PULAPKI, odsun, przeszkodaW } from './swiat.js';
 import { ARENA, BRONIE, RYCERZ, WROGOWIE, CEL_FALI, SZARZA, DARY, pogodaFali } from './dane.js';
-import { nowySwiat, krok, bronGracza, najblizszaBron, celZPomoca, namierz, wybierzDar } from './logika.js';
+import { nowySwiat, krok, bronGracza, najblizszaBron, celZPomoca, namierz, wybierzDar, dodajGracza, usunGracza, przewiduj } from './logika.js';
+import { pakujWe, czytajWe, wezWejscia, dodajWejscia, pakujStan, czytajStan, wpiszStan, plyn } from './pakiet.js';
+import { siec, na, wyslij, stworz, dolacz, zakoncz, DOBRY_KOD } from './siec.js';
 import { postac, trzymaj, animuj, odetnij, KREW, PLUSK } from './postac.js';
 import { modelBroni } from './bronie.js';
 import { zbudujArene } from './arena.js';
@@ -25,10 +27,10 @@ const blyskW = new THREE.PointLight('#ff9a40', 0, 26, 1.4); scena.add(blyskW);
 // ---------- stan widoku ----------
 let s = nowySwiat(), gra = false, yaw = 0, pochyl = -0.12, wstrzas = 0, zapal = 0, zapas = 0, zatrzymanie = 0, rekord = 0;
 try { rekord = +localStorage.getItem(KLUCZ) || 0; } catch { /* bez zapisu */ }
-const rycerz = postac(scena, 'rycerz', 1.85);
+const rycerz = postac(scena, 'rycerz', 1.85), towarzysz = postac(scena, 'towarzysz', 1.85), model = (g) => (g === s.gracz ? rycerz : towarzysz); // swój rycerz jest zawsze niebieski, znajomy zielony
 let wybor = false, bol = 0; // wybor: otwarty wybór daru
 let tempo = 1; // zwolnienie czasu po ostatnim ciosie fali
-const smugaO = new SmugaOstrza(scena), wrogowie = new Map(), beczki = new Map(), pociski = new Map(), lezace = new Map(), padajacy = [];
+const smugi = [new SmugaOstrza(scena), new SmugaOstrza(scena)], wrogowie = new Map(), beczki = new Map(), pociski = new Map(), lezace = new Map(), padajacy = [];
 let cel = { x: 0, y: 1, z: 10 }, wrogCel = null, kc = 0, bezMyszy = 9, autoKam = true; // kc: kąt ciała; bezMyszy: sekundy od ostatniego ruchu myszy
 
 // ---------- sterowanie ----------
@@ -47,6 +49,7 @@ function wcisnij(kod) {
   else if (a === 'autoKam') { autoKam = !autoKam; komunikat(autoKam ? 'Kamera podąża za wrogiem' : 'Kamera tylko z myszy', 1200); }
 }
 addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
   const kod = kodKlawisza(e);
   if (akcjaKodu(klawisze, kod) === 'dzwiek' && !e.repeat) return komunikat(dzwiek.przelacz() ? 'Dźwięk włączony' : 'Dźwięk wyłączony', 1000);
   if (wybor) { const n = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (n) wezDar(n[1] - 1); return; }
@@ -91,22 +94,28 @@ function wejscie(dt) {
   return we;
 }
 let ostatniaAkcja = null;
-function poKroku() { const g = s.gracz; const nowy = g.akcja && g.akcja !== ostatniaAkcja; ostatniaAkcja = g.akcja; if (nowy && g.akcja.rodzaj !== 'rzut') ciosy.shift(); if (g.vy > 0) bufor.skok = 0; if (g.akcja?.rodzaj === 'rzut') bufor.rzut = 0; if (g.unik > 0) { bufor.unik = 0; if (g.unik > 0.3) ciosy.length = 0; } }
+function poKroku() { const g = s.gracz; const id = g.akcja && g.akcja.rodzaj + g.akcja.nr, nowy = id && id !== ostatniaAkcja; ostatniaAkcja = id; if (nowy && g.akcja.rodzaj !== 'rzut') ciosy.shift(); if (g.vy > 0) bufor.skok = 0; if (g.akcja?.rodzaj === 'rzut') bufor.rzut = 0; if (g.unik > 0) { bufor.unik = 0; if (g.unik > 0.3) ciosy.length = 0; } }
 function menu(tytul, opis, guzik) { $('#menu').hidden = false; $('#tytul').textContent = tytul; $('#opis').textContent = opis; $('#graj').textContent = guzik; $('#rekord').textContent = rekord ? `Rekord: ${rekord} pkt` : ''; $('#graj').focus(); }
-function pauza() { if (!gra || wybor) return; dzwiek.cisza(); gra = false; kl.clear(); if (document.pointerLockElement) document.exitPointerLock(); if (s.stan !== 'koniec') menu('Pauza', `Fala ${s.fala}, ${Math.round(s.punkty)} punktów.`, 'Wróć do walki'); }
+function pauza() { if (!gra || wybor) return; dzwiek.cisza(); gra = false; kl.clear(); if (document.pointerLockElement) document.exitPointerLock(); if (s.stan !== 'koniec') menu('Pauza', `Fala ${s.fala}, ${Math.round(s.punkty)} punktów.`, 'Wróć do walki'); zglosPauze(); }
 function pokazDary() {
   wybor = true; kl.clear(); if (document.pointerLockElement) document.exitPointerLock();
   $('#dary div').innerHTML = s.dary.map((id, i) => `<button data-i="${i}"><kbd>${i + 1}</kbd><b>${DARY[id].nazwa}</b><span>${DARY[id].opis}</span></button>`).join(''); $('#dary').hidden = false;
 }
-function wezDar(i) { wybierzDar(s, i); if (s.dary) return; wybor = false; $('#dary').hidden = true; dzwiek.graj('dar'); czastki.iskry(s.gracz.x, 1.2, s.gracz.z, 60, 4, [5, 3.6, 1.2]); hudStan = ''; blokadaMyszy(); }
+function wezDar(i) { if (!s.dary?.[i]) return; if (siec.gosc) { wybranoPo = s.fala; wyslij({ r: 'dar', i }); } else wybierzDar(s, i); wybor = false; $('#dary').hidden = true; dzwiek.graj('dar'); czastki.iskry(s.gracz.x, 1.2, s.gracz.z, 60, 4, [5, 3.6, 1.2]); hudStan = ''; blokadaMyszy(); }
 $('#dary').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) wezDar(+b.dataset.i); });
 const blokadaMyszy = () => rysownik.domElement.requestPointerLock?.()?.catch?.(() => { /* bez blokady kursora mysz dalej działa */ });
 $('#graj').addEventListener('click', () => {
   dzwiek.wlacz();
-  if (s.stan === 'koniec') { s = nowySwiat(); yaw = kc = 0; pochyl = -0.12; wrogCel = null; for (const o of wrogowie.values()) o.usun(); wrogowie.clear(); for (const m of [pociski, lezace]) { for (const o of m.values()) scena.remove(o); m.clear(); } for (const q of padajacy) q.p.usun(); padajacy.length = 0; for (const q of kawalki) scena.remove(q.o); kawalki.length = 0; fontanny.length = 0; rycerz.krew.value = 0; plamy.forEach((q) => { q.r = 0; }); plamyBrudne = true; rycerz.rag = null; rycerz.stopy = null; rycerz.grupa.rotation.set(0, 0, 0); rycerz.cialo.rotation.set(0, 0, 0); for (const q of [rycerz.tulow, rycerz.glowa]) q.rotation.set(0, 0, 0); tempo = 1; for (const o of beczki.values()) scena.remove(o); beczki.clear(); for (let i = 0; i < ILE_S; i++) siatkaS.setMatrixAt(i, mac.makeScale(0, 0, 0)); siatkaS.instanceMatrix.needsUpdate = true; niebo.ustaw('zachod'); }
-  $('#menu').hidden = true; gra = true; $('#graj').blur();
+  if (siec.gosc) { if (!wSwiecie) { wSwiecie = true; wyczysc(); } }
+  else if (s.stan === 'koniec') { const k = s.gracze[1]; s = nowySwiat(); kolega.rycerz = k ? dodajGracza(s) : null; nrGry++; wyczysc(); }
+  $('#menu').hidden = true; gra = true; $('#graj').blur(); zglosPauze();
   blokadaMyszy();
 });
+function wstawRycerza(p) { p.rag = null; p.stopy = null; p.krew.value = 0; p.grupa.rotation.set(0, 0, 0); p.cialo.rotation.set(0, 0, 0); for (const q of [p.tulow, p.glowa]) q.rotation.set(0, 0, 0); }
+// Nowa walka: znika wszystko, co zostało na ekranie po poprzedniej.
+function wyczysc() {
+  ostatniaAkcja = null; yaw = kc = 0; pochyl = -0.12; wrogCel = null; for (const o of wrogowie.values()) o.usun(); wrogowie.clear(); for (const m of [pociski, lezace]) { for (const o of m.values()) scena.remove(o); m.clear(); } for (const q of padajacy) q.p.usun(); padajacy.length = 0; for (const q of kawalki) scena.remove(q.o); kawalki.length = 0; fontanny.length = 0; plamy.forEach((q) => { q.r = 0; }); plamyBrudne = true; wstawRycerza(rycerz); wstawRycerza(towarzysz); tempo = 1; for (const o of beczki.values()) scena.remove(o); beczki.clear(); for (let i = 0; i < ILE_S; i++) siatkaS.setMatrixAt(i, mac.makeScale(0, 0, 0)); siatkaS.instanceMatrix.needsUpdate = true; niebo.ustaw('zachod');
+}
 
 // ---------- efekty ----------
 const mac = new THREE.Matrix4();
@@ -153,48 +162,57 @@ function utnij(p, czesc, kat) {
   kawalki.push({ o: u.obiekt, vx: sin(kat) * 1.6 + sin(b) * 1.3, vy: gl ? 3.4 : 2.4, vz: cos(kat) * 1.6 + cos(b) * 1.3, w: 5 + Math.random() * 6, os: new THREE.Vector3(cos(kat), 0.3, -sin(kat)).normalize(), r: gl ? 0.1 : 0.06, t: 0, glowa: gl });
   tryskaj(v1.x, v1.y, v1.z, kat, 70, 3.2, 1.2, 2.2); fontanny.push({ o: u.rana, t: gl ? 3.2 : 2.4, czas: gl ? 3.2 : 2.4, znak: gl ? 1 : -1, reszta: 0 });
 }
-let czasKom; function komunikat(t, ms = 2600) { const k = $('#komunikat'); k.textContent = t; k.style.opacity = 1; clearTimeout(czasKom); czasKom = setTimeout(() => { k.style.opacity = 0; }, ms); }
+const komunikat = (t, ms) => napisz(t, ms);
+let czasKom; function napisz(t, ms = 2600) { const k = $('#komunikat'); k.textContent = t; k.style.opacity = 1; clearTimeout(czasKom); czasKom = setTimeout(() => { k.style.opacity = 0; }, ms); }
 const NAZWY = { strzaly: 'Strzały', mikstura: 'Mikstura życia' };
+// Zdarzenia znajomego widać i słychać, ale nie trzęsą naszą kamerą i nie piszą po naszym ekranie.
 function reaguj(e) {
+  const moje = !(e.g >= 0) || e.g === s.gracz.nr, w0 = wstrzas, b0 = bol; pokazZdarzenie(e, moje, s.gracze[e.g] ?? s.gracz);
+  if (!moje && e.typ !== 'wybuch') { wstrzas = w0; bol = b0; } if (siec.polaczona) { zatrzymanie = 0; tempo = 1; } // zwolnienia czasu rozjechałyby oba komputery
+}
+function pokazZdarzenie(e, moje, G) {
+  const R = model(G), komunikat = (t, ms) => { if (moje || ms > 2000) napisz(t, ms); };
   const w = wrogowie.get(e.id);
-  if (e.typ === 'trafienie') { const tnie = BRONIE[e.bron]?.tnie || e.bron === 'strzala' || e.bron === 'wlocznia'; dzwiek.graj(tnie ? 'ciecie' : 'cialo', 1); const kopie = e.bron === 'kop' || e.bron === 'mur', kr = tnie ? 1 : 0.6; if (w) { w.krew.value = min(1, w.krew.value + 0.3 * kr); w.szarpniecie = 5 + e.ile * 0.08; w.pchniecie = { kat: e.kat, moc: min(9, 3 + e.ile * 0.07) }; } tryskaj(e.x - sin(e.kat) * 0.15, e.y, e.z - cos(e.kat) * 0.15, e.kat, Math.round((tnie ? 46 : kopie ? 5 : 26) * (e.glowa ? 1.7 : 1)), 2.8); tryskaj(e.x, e.y, e.z, e.kat + PI, 10, 1.6, 1.3); czastki.iskry(e.x, e.y, e.z, e.mocny ? 22 : 9, 5); if (e.ile > 50) czastki.kurz(e.x, e.z, 8, 2, 0.5); if (e.bron === 'kop') wstrzas = max(wstrzas, 0.08); if (rycerz.krewBroni && e.bron === s.gracz.akcja?.bron) { rycerz.krewBroni.value = min(1, rycerz.krewBroni.value + 0.28); rycerz.krew.value = min(0.75, rycerz.krew.value + 0.035); } wstrzas = max(wstrzas, e.ile > 50 ? 0.12 : 0.05); zatrzymanie = e.ile > 50 ? 0.06 : 0.025; if (e.glowa) komunikat('W głowę!', 700); $('#celownik').style.transform = 'scale(1.6)'; setTimeout(() => { $('#celownik').style.transform = ''; }, 90); }
-  if (e.typ === 'zablokowane') { czastki.iskry(e.x + sin(s.gracz.kat) * -0.4, e.y, e.z - cos(s.gracz.kat) * 0.4, 26, 6); dzwiek.graj('stal'); wstrzas = max(wstrzas, 0.05); if (w) w.szarpniecie = 6; podpowiedz('garda', `Tarczę łamie mocny cios (${nazwa('mocny')}) albo kopniak (${nazwa('kop')})`); }
+  if (e.typ === 'trafienie') { const tnie = BRONIE[e.bron]?.tnie || e.bron === 'strzala' || e.bron === 'wlocznia'; dzwiek.graj(tnie ? 'ciecie' : 'cialo', 1); const kopie = e.bron === 'kop' || e.bron === 'mur', kr = tnie ? 1 : 0.6; if (w) { w.krew.value = min(1, w.krew.value + 0.3 * kr); w.szarpniecie = 5 + e.ile * 0.08; w.pchniecie = { kat: e.kat, moc: min(9, 3 + e.ile * 0.07) }; } tryskaj(e.x - sin(e.kat) * 0.15, e.y, e.z - cos(e.kat) * 0.15, e.kat, Math.round((tnie ? 46 : kopie ? 5 : 26) * (e.glowa ? 1.7 : 1)), 2.8); tryskaj(e.x, e.y, e.z, e.kat + PI, 10, 1.6, 1.3); czastki.iskry(e.x, e.y, e.z, e.mocny ? 22 : 9, 5); if (e.ile > 50) czastki.kurz(e.x, e.z, 8, 2, 0.5); if (e.bron === 'kop') wstrzas = max(wstrzas, 0.08); if (R.krewBroni && e.bron === G.akcja?.bron) { R.krewBroni.value = min(1, R.krewBroni.value + 0.28); R.krew.value = min(0.75, R.krew.value + 0.035); } wstrzas = max(wstrzas, e.ile > 50 ? 0.12 : 0.05); zatrzymanie = e.ile > 50 ? 0.06 : 0.025; if (e.glowa) komunikat('W głowę!', 700); if (moje) { $('#celownik').style.transform = 'scale(1.6)'; setTimeout(() => { $('#celownik').style.transform = ''; }, 90); } }
+  if (e.typ === 'zablokowane') { czastki.iskry(e.x + sin(G.kat) * -0.4, e.y, e.z - cos(G.kat) * 0.4, 26, 6); dzwiek.graj('stal'); wstrzas = max(wstrzas, 0.05); if (w) w.szarpniecie = 6; podpowiedz('garda', `Tarczę łamie mocny cios (${nazwa('mocny')}) albo kopniak (${nazwa('kop')})`); }
   if (e.typ === 'przelamanie') { czastki.iskry(e.x, e.y, e.z, 50, 8); dzwiek.graj('blok'); komunikat('Garda złamana!', 700); }
-  if (e.typ === 'parowanie') { const g = s.gracz; czastki.iskry(g.x + sin(g.kat) * 0.7, 1.3, g.z + cos(g.kat) * 0.7, 70, 9, [7, 5.5, 3]); dzwiek.graj('parowanie'); zatrzymanie = 0.1; wstrzas = 0.1; zapal = max(zapal, 0.7); komunikat('Parowanie!', 700); }
-  if (e.typ === 'blok') { const g = s.gracz; czastki.iskry(g.x + sin(g.kat) * 0.6, 1.2, g.z + cos(g.kat) * 0.6, 20, 5); dzwiek.graj('blok'); wstrzas = max(wstrzas, 0.07); rycerz.szarpniecie = 5; }
+  if (e.typ === 'parowanie') { const g = G; czastki.iskry(g.x + sin(g.kat) * 0.7, 1.3, g.z + cos(g.kat) * 0.7, 70, 9, [7, 5.5, 3]); dzwiek.graj('parowanie'); zatrzymanie = 0.1; wstrzas = 0.1; zapal = max(zapal, 0.7); komunikat('Parowanie!', 700); }
+  if (e.typ === 'blok') { const g = G; czastki.iskry(g.x + sin(g.kat) * 0.6, 1.2, g.z + cos(g.kat) * 0.6, 20, 5); dzwiek.graj('blok'); wstrzas = max(wstrzas, 0.07); R.szarpniecie = 5; }
   if (e.typ === 'gardaGracza') { komunikat('Twoja garda pękła!', 900); dzwiek.graj('blok'); }
   if (e.typ === 'grozba') { dzwiek.graj('grozba'); podpowiedz('grozba', `Czerwony błysk: tego ciosu nie zablokujesz, zrób unik (${nazwa('unik')})`); }
   if (e.typ === 'oMur') { czastki.kurz(e.x, e.z, 14, 2.5, 0.7); dzwiek.graj('cialo', 1.4); wstrzas = max(wstrzas, 0.12); }
   if (e.typ === 'wybuch') { czastki.wybuch(e.x, e.z); dzwiek.graj('wybuch'); wstrzas = 0.45; zapal = 1; blyskW.position.set(e.x, 1.6, e.z); blyskW.intensity = 320; plamaSpal(e.x, e.z);
     for (let i = 0; i < 14; i++) { const o = new THREE.Mesh(geoDeska, i % 5 ? arena.deski : matObrecz), k = Math.random() * 6.28, v = 3 + Math.random() * 6; o.castShadow = true; o.scale.set(0.6 + Math.random() * 0.6, 1, 0.4 + Math.random() * 0.8); o.position.set(e.x, 0.6, e.z); scena.add(o); kawalki.push({ o, vx: sin(k) * v, vy: 3 + Math.random() * 6, vz: cos(k) * v, w: 8 + Math.random() * 12, os: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), r: 0.05, t: 0, deska: true, glowa: true }); } }
-  if (e.typ === 'skok') dzwiek.graj('unik'); if (e.typ === 'ladowanie') { dzwiek.graj('krok'); czastki.kurz(s.gracz.x, s.gracz.z, 8, 1.8, 0.45); wstrzas = max(wstrzas, 0.04); }
+  if (e.typ === 'skok') dzwiek.graj('unik'); if (e.typ === 'ladowanie') { dzwiek.graj('krok'); czastki.kurz(G.x, G.z, 8, 1.8, 0.45); wstrzas = max(wstrzas, 0.04); }
   if (e.typ === 'grom') { dzwiek.graj('cialo', 1.5); czastki.kurz(e.x, e.z, 34, 5.5, 0.9); czastki.iskry(e.x, 0.2, e.z, 40, 7); wstrzas = 0.28; }
   if (e.typ === 'upadek') { dzwiek.graj('cialo', 1); czastki.kurz(e.x, e.z, 12, 2, 0.6); wstrzas = max(wstrzas, 0.06); }
-  if (e.typ === 'zamach' && e.nazwa) combo(e.nazwa);
+  if (e.typ === 'zamach' && e.nazwa && moje) combo(e.nazwa);
   if (e.typ === 'zamach') dzwiek.graj('zamach', e.mocny); if (e.typ === 'strzal') dzwiek.graj('cieciwa'); if (e.typ === 'rzut') dzwiek.graj('zamach', true);
-  if (e.typ === 'unik') { dzwiek.graj('unik'); czastki.kurz(s.gracz.x, s.gracz.z, 9, 2, 0.5); }
-  if (e.typ === 'szal') { dzwiek.graj('szal'); komunikat('SZAŁ!', 1200); czastki.iskry(s.gracz.x, 1.2, s.gracz.z, 90, 7, [8, 1.6, 0.4]); zapal = 1; }
+  if (e.typ === 'unik') { dzwiek.graj('unik'); czastki.kurz(G.x, G.z, 9, 2, 0.5); }
+  if (e.typ === 'szal') { dzwiek.graj('szal'); komunikat('SZAŁ!', 1200); czastki.iskry(G.x, 1.2, G.z, 90, 7, [8, 1.6, 0.4]); zapal = 1; }
   if (e.typ === 'uciecie' && w) { utnij(w, e.czesc, e.kat); zapal = 1; zatrzymanie = 0.09; }
   if (e.typ === 'smierc' && w) { wrogowie.delete(e.id); w.pasek.visible = false; if (e.upuscil) trzymaj(w, null); w.grupa.updateMatrixWorld(true); const m = e.boss ? 0.5 : 1; rozluznij(w, e.vx * 0.55 * m + sin(e.kat) * 1.7, e.vy + 1.1, e.vz * 0.55 * m + cos(e.kat) * 1.7); padajacy.push({ p: w, t: 0, kat: e.kat }); zapal = 1; if (!s.kolejka.length && !s.wrogowie.some((q) => q.hp > 0)) tempo = 0.22; dzwiek.graj('smierc'); if (e.boss) { zatrzymanie = 0.35; wstrzas = 0.3; } }
-  if (e.typ === 'bol') { wstrzas = 0.2; rycerz.szarpniecie = 7; rycerz.krew.value = min(0.85, rycerz.krew.value + 0.08); tryskaj(s.gracz.x, 1.25, s.gracz.z, e.kat, 24, 2.2); bol = 1; dzwiek.graj('bol'); }
+  if (e.typ === 'bol') { wstrzas = 0.2; R.szarpniecie = 7; R.krew.value = min(0.85, R.krew.value + 0.08); tryskaj(G.x, 1.25, G.z, e.kat, 24, 2.2); bol = 1; dzwiek.graj('bol'); }
   if (e.typ === 'uderzenie') { czastki.kurz(e.x, e.z, 3, 0.8, 0.25); czastki.iskry(e.x, e.y, e.z, 6, 3); }
   if (e.typ === 'fala') { komunikat(e.boss ? `Fala ${e.nr}: ${e.boss}` : `Fala ${e.nr}`, e.boss ? 4000 : 2600); dzwiek.graj('rog'); niebo.ustaw(pogodaFali(e.nr)); zapal = max(zapal, 0.8); }
   if (e.typ === 'poFali') { zapal = 1; komunikat(e.korona ? 'Korona jest Twoja! Walcz dalej o rekord.' : `Fala ${e.nr} pokonana. Zaopatrzenie: ${e.gdzie}`, e.korona ? 6000 : 4500); zapiszRekord(); }
   if (e.typ === 'pulapka' && Math.hypot(e.x - s.gracz.x, e.z - s.gracz.z) < 15) {
     if (e.co === 'kolce') { if (e.stan === 1) dzwiek.graj('trzask'); if (e.stan === 2) { dzwiek.graj('kolce'); czastki.kurz(e.x, e.z, 12, 2, 0.5); } }
     if (e.co === 'ogien' && e.stan === 2) { dzwiek.graj('plomien'); czastki.iskry(e.x, 0.4, e.z, 30, 5); blyskW.position.set(e.x, 1.2, e.z); blyskW.intensity = max(blyskW.intensity, 90); } if (e.co === 'wahadlo') dzwiek.graj('zamach', true);
-    podpowiedz(e.co, { kolce: 'Kolce: po trzasku masz pół sekundy', ogien: 'Palenisko żarzy się przed wybuchem ognia', wahadlo: 'Wahadło: przebiegnij tuż za ostrzem' }[e.co]);
+    if (moje) podpowiedz(e.co, { kolce: 'Kolce: po trzasku masz pół sekundy', ogien: 'Palenisko żarzy się przed wybuchem ognia', wahadlo: 'Wahadło: przebiegnij tuż za ostrzem' }[e.co]);
   }
   if (e.typ === 'zebrano') komunikat(`${BRONIE[e.co]?.nazwa ?? NAZWY[e.co]}${e.ile > 1 ? ` +${e.ile}` : ''}`, 900);
   if (e.typ === 'brakStrzal') komunikat('Brak strzał! Rzuć łukiem albo zmień broń.', 1400);
-  if (e.typ === 'koniec') { zapiszRekord(); setTimeout(() => { gra = false; document.exitPointerLock?.(); menu('Poległeś', `Dotarłeś do fali ${s.fala}. Pokonani: ${s.pokonani}. Punkty: ${Math.round(s.punkty)}.${s.fala > CEL_FALI ? ' Korona była Twoja!' : ''}`, 'Walcz od nowa'); }, 1700); }
+  if (e.typ === 'padl') { dzwiek.graj('smierc'); komunikat(moje ? 'Padłeś! Towarzysz może Cię podnieść.' : 'Towarzysz padł! Stań przy nim, żeby go podnieść.', 4000); }
+  if (e.typ === 'wstal') { dzwiek.graj('dar'); czastki.iskry(G.x, 1, G.z, 60, 4, [5, 3.6, 1.2]); komunikat(moje ? 'Wracasz do walki!' : 'Towarzysz wraca do walki!', 2200); }
+  if (e.typ === 'koniec') { zapiszRekord(); setTimeout(() => { gra = false; document.exitPointerLock?.(); menu(s.gracze.length > 1 ? 'Polegliście' : 'Poległeś', `Dotarłeś do fali ${s.fala}. Pokonani: ${s.pokonani}. Punkty: ${Math.round(s.punkty)}.${s.fala > CEL_FALI ? ' Korona była Twoja!' : ''}`, 'Walcz od nowa'); zglosPauze(); }, 1700); }
 }
 // Podpowiedź pokazujemy raz na grę.
 const pokazane = new Set(); function podpowiedz(id, t) { if (pokazane.has(id)) return; pokazane.add(id); komunikat(t, 3600); }
 function plamaSpal(x, z) { const m = new THREE.Mesh(geoP, new THREE.MeshBasicMaterial({ color: '#0a0705', map: PLUSK, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); m.scale.setScalar(3.6); m.position.set(x, 0.011, z); m.rotation.y = x * 7; scena.add(m); spalenizna.push(m); if (spalenizna.length > 8) scena.remove(spalenizna.shift()); }
 const spalenizna = [], geoDeska = new THREE.BoxGeometry(0.12, 0.025, 0.7), matObrecz = new THREE.MeshStandardMaterial({ color: '#4a4c50', metalness: 0.9, roughness: 0.5 });
 let czasCombo; function combo(t) { const k = $('#combo'); k.textContent = t; k.classList.remove('nowe'); void k.offsetWidth; k.classList.add('nowe'); clearTimeout(czasCombo); czasCombo = setTimeout(() => { k.textContent = ''; }, 1100); }
-function zapiszRekord() { if (s.punkty > rekord) { rekord = Math.round(s.punkty); try { localStorage.setItem(KLUCZ, rekord); } catch { /* bez zapisu */ } } }
+function zapiszRekord() { if (s.gracze.length < 2 && s.punkty > rekord) { rekord = Math.round(s.punkty); try { localStorage.setItem(KLUCZ, rekord); } catch { /* bez zapisu */ } } }
 
 // ---------- synchronizacja modeli ze stanem gry ----------
 const matPasek = [new THREE.SpriteMaterial({ color: '#1a0f0c', depthTest: false }), new THREE.SpriteMaterial({ color: '#c8342a', depthTest: false })];
@@ -203,16 +221,26 @@ function usunBrakujace(mapa, lista) { const id = new Set(lista.map((o) => o.id))
 const matKrag = new THREE.MeshBasicMaterial({ color: '#ffd36a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }), matCzerw = new THREE.MeshBasicMaterial({ color: '#ff5a5a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }), geoKrag = new THREE.RingGeometry(0.3, 0.38, 32);
 const RUCHY_WROGA = { wlocznia: ['sztych', 'sztych', 'prawo', 'sztych', 'gora'], maczuga: ['gora', 'prawo', 'gora', 'lewo'], topor: ['prawo', 'gora', 'lewo'], miecz: ['prawo', 'lewo', 'gora', 'prawo', 'sztych'] };
 const ruchWroga = (w) => { const r = RUCHY_WROGA[w.bron] ?? RUCHY_WROGA.miecz; return w.grozny ? 'gora' : r[w.nrCiosu % r.length]; };
-function synchronizuj(dt) {
-  const g = s.gracz, b = bronGracza(g), a = g.akcja;
-  slad(rycerz, true); trzymaj(rycerz, a?.rodzaj === 'rzut' && a.wykonana ? null : b);
-  if (s.stan === 'koniec') { if (!rycerz.rag) { rycerz.grupa.updateMatrixWorld(true); rozluznij(rycerz, -sin(g.kat) * 1.5, 0.6, -cos(g.kat) * 1.5); } animuj(rycerz, {}, dt); }
+function rysujRycerza(g, p, dt, moj) {
+  const b = bronGracza(g), a = g.akcja;
+  slad(p, moj); trzymaj(p, a?.rodzaj === 'rzut' && a.wykonana ? null : b);
+  if (g.hp <= 0) { if (!p.rag) { p.grupa.updateMatrixWorld(true); rozluznij(p, -sin(g.kat) * 1.5, 0.6, -cos(g.kat) * 1.5); } animuj(p, {}, dt); }
   else {
-    rycerz.grupa.position.set(g.x, g.y, g.z);
-    rycerz.grupa.rotation.y = g.unik > 0 ? g.katUniku : g.kat;
+    if (p.rag) wstawRycerza(p);
+    p.grupa.position.set(g.x, g.y, g.z);
+    p.grupa.rotation.y = g.unik > 0 ? g.katUniku : g.kat;
     const wstecz = cos(g.ruchKat - g.kat) < -0.3;
-    animuj(rycerz, g.unik > 0 ? { v: 0, rodzaj: 'unik', t: 1 - g.unik / RYCERZ.unik.czas } : a ? { v: g.predkosc, wstecz, rodzaj: a.rodzaj, anim: a.anim, nr: a.nr, wind: a.anim === 'oszczep' ? 0.62 : a.mocny || a.ruch === 'mlyn' ? 0.66 : 0.5, obrotow: a.ruch === 'wir' ? 3 : 1, t: a.t < a.zamach ? a.t / a.zamach : 1 + min(1, (a.t - a.zamach) / ((a.koniec ?? a.czas) - a.zamach)) } : g.y > 0 ? { v: 0, rodzaj: 'skok' } : g.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : g.blok > 0 ? { v: g.predkosc, wstecz, rodzaj: 'blok' } : g.naciag > 0 ? { v: g.predkosc, wstecz, rodzaj: 'luk', t: g.naciag, pochyl } : { v: g.predkosc, wstecz }, dt);
+    animuj(p, g.unik > 0 ? { v: 0, rodzaj: 'unik', t: 1 - g.unik / RYCERZ.unik.czas } : a ? { v: g.predkosc, wstecz, rodzaj: a.rodzaj, anim: a.anim, nr: a.nr, wind: a.anim === 'oszczep' ? 0.62 : a.mocny || a.ruch === 'mlyn' ? 0.66 : 0.5, obrotow: a.ruch === 'wir' ? 3 : 1, t: a.t < a.zamach ? a.t / a.zamach : 1 + min(1, (a.t - a.zamach) / ((a.koniec ?? a.czas) - a.zamach)) } : g.y > 0 ? { v: 0, rodzaj: 'skok' } : g.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : g.blok > 0 ? { v: g.predkosc, wstecz, rodzaj: 'blok' } : g.naciag > 0 ? { v: g.predkosc, wstecz, rodzaj: 'luk', t: g.naciag, pochyl } : { v: g.predkosc, wstecz }, dt);
   }
+}
+const pasekT = new THREE.Group(); for (const [i, m] of [matPasek[0], new THREE.SpriteMaterial({ color: '#58b055', depthTest: false })].entries()) { const q = new THREE.Sprite(m); q.scale.set(0.8, 0.07, 1); q.renderOrder = 5 + i; pasekT.add(q); } scena.add(pasekT);
+function rysujTowarzysza(dt) {
+  const g = s.gracze.find((q) => q !== s.gracz), jest = !!g; towarzysz.grupa.visible = pasekT.visible = jest; for (const q of towarzysz.tkaniny) q.siatka.visible = jest; if (!jest) return;
+  rysujRycerza(g, towarzysz, dt, false); const h = max(0.001, g.hp > 0 ? g.hp / g.hpMax : g.ratunek); pasekT.position.set(g.x, g.hp > 0 ? g.y + 2.2 : 0.9, g.z); pasekT.children[1].scale.x = 0.78 * h; pasekT.children[1].center.x = 0.5 / h;
+}
+function synchronizuj(dt) {
+  const g = s.gracz;
+  const gx = g.x, gy = g.y, gz = g.z; g.x += blad.x; g.y += blad.y; g.z += blad.z; rysujRycerza(g, rycerz, dt, true); g.x = gx; g.y = gy; g.z = gz; rysujTowarzysza(dt);
   for (const w of s.wrogowie) {
     const p = wrogowie.get(w.id) ?? nowyWrog(w); p.grupa.position.set(w.x, w.y, w.z); const lezy = w.y > 0.05 || w.lezy > 0.35; p.przewrot = (p.przewrot ?? 0) + ((lezy ? 1 : 0) - (p.przewrot ?? 0)) * min(1, dt * (lezy ? 7 : 5)); p.grupa.rotation.set(0, w.kat, 0); if (p.przewrot > 0.01) { p.grupa.rotateX(-p.przewrot * PI * 0.48); p.grupa.position.y += p.przewrot * 0.17 + (w.y > 0.05 ? p.przewrot * 0.5 : 0); }
     slad(p); if (w.grozny !== p.grozny) { p.grozny = w.grozny; p.bron?.traverse((q) => { if (q.isMesh) { q.material.emissive.set(w.grozny ? '#ff1a08' : '#000'); q.material.emissiveIntensity = 3.2; } }); }
@@ -248,7 +276,7 @@ function synchronizuj(dt) {
 const znacznik = new THREE.Mesh(geoKrag, new THREE.MeshBasicMaterial({ color: '#ffb070', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide })); znacznik.rotation.x = -PI / 2; scena.add(znacznik);
 const promien = new THREE.Vector3();
 function ustawKamere(dt) {
-  const g = s.gracz, k = promien.set(sin(yaw) * cos(pochyl), sin(pochyl), cos(yaw) * cos(pochyl)), napiety = g.naciag > 0 ? 1 : 0, d = 3.3 - napiety * 1.1;
+  const q = s.gracz, g = { naciag: q.naciag, x: q.x + blad.x, y: q.y + blad.y, z: q.z + blad.z }, k = promien.set(sin(yaw) * cos(pochyl), sin(pochyl), cos(yaw) * cos(pochyl)), napiety = g.naciag > 0 ? 1 : 0, d = 3.3 - napiety * 1.1;
   let x = g.x - k.x * d - cos(yaw) * 0.75, z = g.z - k.z * d + sin(yaw) * 0.75, y = max(0.35, 1.95 - k.y * d) + g.y * 0.55;
   const r = Math.hypot(x, z), m = ARENA - 0.1; if (r > m) { x *= m / r; z *= m / r; y += (r - m) * 0.35; }
   // Coś stoi między rycerzem a kamerą: kamera podjeżdża przed to.
@@ -272,7 +300,7 @@ const M = $('#mapa'), mk = M.getContext('2d'), SK = M.width / 2 / (ARENA + 1), t
   c.fillStyle = '#a99c84'; for (const p of PRZESZKODY) { c.save(); c.translate(p.x, p.z); if (p.r) { c.beginPath(); c.arc(0, 0, max(0.5, p.r), 0, 7); c.fill(); } else { c.rotate(-p.kat); c.fillRect(-p.a, -p.b, p.a * 2, p.b * 2); } c.restore(); } }
 function mapa() {
   const g = s.gracz, pkt = (o, r, k) => { mk.fillStyle = k; mk.beginPath(); mk.arc(M.width / 2 - o.x * SK, M.width / 2 - o.z * SK, r, 0, 7); mk.fill(); };
-  mk.clearRect(0, 0, M.width, M.width); mk.drawImage(tlo, 0, 0); for (const l of s.lezace) pkt(l, 3, BRONIE[l.typ] ? '#f2d16b' : l.typ === 'mikstura' ? '#ff5a78' : '#9fd0ff'); for (const b of s.beczki) pkt(b, 3, '#c4602a'); for (const w of s.wrogowie) pkt(w, w.boss ? 8 : 5, '#ff3b2f');
+  mk.clearRect(0, 0, M.width, M.width); mk.drawImage(tlo, 0, 0); for (const l of s.lezace) pkt(l, 3, BRONIE[l.typ] ? '#f2d16b' : l.typ === 'mikstura' ? '#ff5a78' : '#9fd0ff'); for (const b of s.beczki) pkt(b, 3, '#c4602a'); for (const w of s.wrogowie) pkt(w, w.boss ? 8 : 5, '#ff3b2f'); for (const q of s.gracze) if (q !== g) pkt(q, 6, q.hp > 0 ? '#5fe06a' : '#8a8f8a');
   mk.save(); mk.translate(M.width / 2 - g.x * SK, M.width / 2 - g.z * SK); mk.rotate(-yaw); mk.fillStyle = '#fff'; mk.beginPath(); mk.moveTo(0, -10); mk.lineTo(6.5, 7); mk.lineTo(0, 3.5); mk.lineTo(-6.5, 7); mk.fill(); mk.restore();
 }
 
@@ -314,12 +342,73 @@ function hud() {
   $('#seria').textContent = s.seria > 2 ? `${s.seria} trafień z rzędu` : ''; $('#zdrowie b').textContent = `Życie ${Math.ceil(g.hp)}`;
   $('#boss').hidden = !boss; if (boss) { $('#boss span').textContent = boss.nazwa; $('#boss i').style.width = (100 * max(0, boss.hp)) / boss.maxHp + '%'; }
   bol = max(g.hp < g.hpMax * 0.3 && g.hp > 0 ? 0.35 : 0, bol * 0.94);
-  const l = s.stan !== 'koniec' && najblizszaBron(s), stan = JSON.stringify([g.bronie, g.wybrana, g.strzaly, l?.typ, s.fala, s.stan, Math.ceil(s.licznik), zostalo, s.punkty]);
+  const czeka = naCoCzekam(), l = s.gracz.hp > 0 && najblizszaBron(s), stan = JSON.stringify([g.bronie, g.wybrana, g.strzaly, l?.typ, s.fala, s.stan, Math.ceil(s.licznik), zostalo, s.punkty, czeka]);
   if (stan === hudStan) return; hudStan = stan;
   $('#fala').innerHTML = `${s.fala ? `Fala ${s.fala}` : 'Przygotuj się'}<small>${s.stan === 'przerwa' ? `Następna za ${Math.max(0, Math.ceil(s.licznik))} s` : `Wrogowie: ${zostalo}`} · ${Math.round(s.punkty)} pkt</small>`;
   $('#bronie').innerHTML = Array.from({ length: RYCERZ.miejsca }, (_, i) => `<div class="miejsce ${i === g.wybrana && g.bronie[i] ? 'on' : ''}"><small>${html(nazwa('bron' + (i + 1)))}</small>${g.bronie[i] ? BRONIE[g.bronie[i]].nazwa : 'puste'}${g.bronie[i] === 'luk' ? ` (${g.strzaly})` : ''}</div>`).join('');
-  $('#podpowiedz').innerHTML = l ? `<kbd>${html(nazwa('podnies'))}</kbd> ${g.bronie.length < RYCERZ.miejsca ? 'podnieś' : 'zamień na'}: ${BRONIE[l.typ].nazwa}` : '';
+  $('#podpowiedz').innerHTML = czeka ? czeka : l ? `<kbd>${html(nazwa('podnies'))}</kbd> ${g.bronie.length < RYCERZ.miejsca ? 'podnieś' : 'zamień na'}: ${BRONIE[l.typ].nazwa}` : '';
 }
+
+// ---------- gra ze znajomym ----------
+// Gospodarz liczy całą walkę i 30 razy na sekundę wysyła jej obraz. Gość wysyła wejścia, a własnego rycerza liczy też u siebie.
+const kolega = { wszedl: false, pauza: true, we: [], ack: 0, pusto: 0, rycerz: null }, blad = { x: 0, y: 0, z: 0 }; // blad: poprawka położenia, którą obraz nadrabia stopniowo
+const PRZEWIDZIANE = new Set(['zamach', 'unik', 'skok', 'ladowanie', 'szal', 'brakStrzal', 'grom', 'strzal', 'rzut']);
+let wSwiecie = false, nrGry = 1, graGospodarza = 0, stoiGospodarz = '', nadano = 0, doWyslania = [], historia = [], doPaczki = [], nrWejscia = 0, wybranoPo = -1;
+const naWybor = () => s.dary && s.licznik < 5.4;
+// Pauza i wybór daru zatrzymują grę obu osobom.
+function naCoCzekam() {
+  if (!siec.polaczona) return '';
+  if (siec.gosc) return !wSwiecie || !gra ? '' : !graGospodarza ? 'Łączę z areną…' : stoiGospodarz === 'pauza' ? 'Znajomy zatrzymał grę' : naWybor() && (wybranoPo === s.fala || s.gracz.wybral) ? 'Znajomy wybiera dar' : historia.length > 110 ? 'Słabe połączenie…' : '';
+  return !kolega.wszedl || !gra ? '' : kolega.pauza ? 'Znajomy zatrzymał grę' : naWybor() && s.gracz.wybral ? 'Znajomy wybiera dar' : '';
+}
+function zglosPauze() { if (!siec.polaczona) return; if (siec.gosc) { if (wSwiecie) wyslij({ r: 'pauza', v: gra ? 0 : 1 }); } else if (kolega.wszedl) nadaj(performance.now()); }
+function nadaj(teraz) { nadano = teraz; if (wyslij(pakujStan(s, { ack: kolega.ack, gra: nrGry, stoi: gra ? '' : 'pauza', zdarzenia: doWyslania }))) doWyslania = []; else if (doWyslania.length > 190) doWyslania.splice(0, 60); }
+function krokGoscia(dt, rusza) {
+  if (!wSwiecie) return;
+  for (const k in blad) blad[k] *= Math.exp(-dt * 12);
+  if (rusza && graGospodarza) {
+    zapas += dt; plyn(s, dt);
+    while (zapas >= KROK) { zapas -= KROK; const t = pakujWe(wejscie(KROK)), we = czytajWe(t); if (!we) continue; nrWejscia++; if (s.gracz.hp > 0) przewiduj(s, KROK, we); else s.zdarzenia = []; historia.push({ n: nrWejscia, we }); doPaczki.push(t); poKroku(); for (const e of s.zdarzenia) if (PRZEWIDZIANE.has(e.typ)) reaguj(e); }
+  }
+  if (doPaczki.length > 1 && wyslij({ r: 'we', n: nrWejscia - doPaczki.length + 1, l: doPaczki })) doPaczki = []; else if (doPaczki.length > 60) doPaczki.shift();
+  if (naWybor() && !s.gracz.wybral && wybranoPo !== s.fala) { if (!wybor && gra) pokazDary(); } else if (wybor) { wybor = false; $('#dary').hidden = true; }
+}
+function odGospodarza(d) {
+  const st = czytajStan(d); if (!st || !wSwiecie) return;
+  if (st.gra !== graGospodarza) { graGospodarza = st.gra; s = nowySwiat(); s.gracz = s.gracze[0]; historia = []; doPaczki = []; wybranoPo = -1; wyczysc(); Object.assign(blad, { x: 0, y: 0, z: 0 }); wpiszStan(s, st, historia, KROK); niebo.ustaw(pogodaFali(s.fala)); }
+  else { const { x, y, z } = s.gracz; wpiszStan(s, st, historia, KROK); const g = s.gracz; for (const [k, v] of [['x', x - g.x], ['y', y - g.y], ['z', z - g.z]]) blad[k] += v; if (Math.hypot(blad.x, blad.z) > 3) blad.x = blad.y = blad.z = 0; }
+  stoiGospodarz = st.stoi;
+  for (const e of st.zdarzenia) if (!(e.g === 1 && PRZEWIDZIANE.has(e.typ))) reaguj(e);
+}
+na.polaczono = () => {
+  if (siec.gosc) { wSwiecie = false; graGospodarza = 0; menu('Jesteście połączeni', 'Walczysz u boku znajomego w zielonej zbroi. Gdy jeden padnie, drugi może go podnieść, stojąc przy nim 3 sekundy.', 'Wejdź na arenę'); }
+  else Object.assign(kolega, { wszedl: false, pauza: true, we: [], ack: 0, pusto: 0 });
+  pokazRazem();
+};
+na.wiadomosc = (d) => {
+  if (siec.gosc) return odGospodarza(d);
+  if (d.r === 'pauza') {
+    kolega.pauza = !!d.v;
+    if (!kolega.wszedl && !d.v) { kolega.wszedl = true; doWyslania = []; dodajGracza(s, s.stan === 'koniec' ? null : kolega.rycerz); kolega.rycerz = s.gracze[1]; wstawRycerza(towarzysz); napisz('Znajomy wchodzi na arenę!', 3000); dzwiek.graj('rog'); pokazRazem(); nadaj(performance.now()); }
+  } else if (!kolega.wszedl) return;
+  else if (d.r === 'we') dodajWejscia(kolega, d);
+  else if (d.r === 'dar' && s.gracze[1]) { wybierzDar(s, d.i, s.gracze[1]); hudStan = ''; }
+};
+na.rozlaczono = () => { if (wSwiecie) koniecGoscia('Połączenie ze znajomym zostało zerwane. Możesz dołączyć jeszcze raz tym samym kodem.'); else { kolegaWyszedl(); napisz('Znajomy opuścił arenę', 3000); } pokazRazem(); };
+function kolegaWyszedl() { if (s.gracze.length > 1 && !s.gosc) { kolega.rycerz = s.gracze[1]; usunGracza(s); } kolega.wszedl = false; hudStan = ''; }
+function koniecGoscia(powod) { wSwiecie = false; gra = false; wybor = false; $('#dary').hidden = true; blad.x = blad.y = blad.z = 0; s = nowySwiat(); wyczysc(); if (document.pointerLockElement) document.exitPointerLock(); menu('Arena Rycerza', powod, 'Walcz samotnie'); }
+// Kod może przyjść w linku: #gra=KOD
+const razemInfo = (t) => { $('#razemInfo').textContent = t; }, poleKod = $('#kod'); { const k = /[#&]gra=([A-Za-z0-9]{8})\b/.exec(location.hash)?.[1]?.toUpperCase(); if (DOBRY_KOD.test(k)) { poleKod.value = k; razemInfo('Masz zaproszenie. Kliknij „Dołącz”.'); } }
+function pokazRazem(info) {
+  const j = siec.jest; $('#stworz').hidden = $('#dolaczanie').hidden = j; $('#rozlacz').hidden = !j; $('#zaproszenie').hidden = !j || siec.gosc; $('#zaproszenie b').textContent = siec.kod;
+  razemInfo(info ?? (!j ? '' : siec.gosc ? (siec.polaczona ? 'Połączono ze znajomym.' : 'Łączę z gospodarzem…') : siec.polaczona ? 'Znajomy dołączył. Wejdź na arenę!' : 'Wyślij kod znajomemu. Możesz już wejść na arenę, dołączy w trakcie.'));
+}
+async function sprobuj(co, opis) { const g = [$('#stworz'), $('#dolacz')]; for (const b of g) b.disabled = true; razemInfo(opis); try { await co(); pokazRazem(); } catch (b) { pokazRazem(b.message); } for (const b of g) b.disabled = false; }
+$('#stworz').addEventListener('click', () => sprobuj(stworz, 'Tworzę zaproszenie…'));
+const wejdzKodem = () => { const k = poleKod.value.trim().toUpperCase(); if (!DOBRY_KOD.test(k)) return razemInfo('Kod ma 8 znaków. Dostaniesz go od osoby, która zaprasza.'); sprobuj(() => dolacz(k), 'Łączę z gospodarzem…'); };
+$('#dolacz').addEventListener('click', wejdzKodem); poleKod.addEventListener('keydown', (e) => { if (e.key === 'Enter') wejdzKodem(); });
+$('#rozlacz').addEventListener('click', () => { const gosc = wSwiecie || siec.gosc; zakoncz(); if (gosc) koniecGoscia('Wspólna gra zakończona.'); else kolegaWyszedl(); pokazRazem(''); });
+$('#kopiuj').addEventListener('click', async () => { const l = `${location.origin}${location.pathname}#gra=${siec.kod}`; try { await navigator.clipboard.writeText(l); razemInfo('Link skopiowany. Wyślij go znajomemu.'); } catch { razemInfo(l); } });
 
 // ---------- pętla ----------
 // Jakość: ultra trzyma pełną rozdzielczość, auto schodzi niżej, gdy średnia klatka trwa za długo.
@@ -335,14 +424,16 @@ function klatka(teraz) {
   graOd = gra ? graOd || teraz : 0;
   if (gra && tryb === 'auto' && przerwa > 250 && przerwa < 3000 && teraz - graOd > 2000) { powroty = 3; odKiedy = 0; if (jakosc > 0.8) { jakosc = max(0.8, jakosc * 0.85); obraz.probki(2); rozmiar(); } }
   if (gra && tryb === 'auto') { if (!odKiedy || teraz - odKiedy > 4000) { odKiedy = teraz; klatek = 0; } klatek++; if (teraz - odKiedy > 1800) { const sr = (teraz - odKiedy) / klatek; odKiedy = teraz; klatek = 0; if (sr > 21 && jakosc > 0.95) { jakosc = max(0.95, jakosc * (sr > 30 ? 0.78 : 0.88)); if (jakosc < 1.2) obraz.probki(2); rozmiar(); } else if (sr < 17.2 && jakosc < 1.4 && powroty < 1) { powroty++; jakosc *= 1.12; rozmiar(); } } } else odKiedy = 0;
-  if (gra && !wybor) {
+  const stoi = naCoCzekam(), rusza = gra && !wybor && !stoi;
+  if (siec.gosc) krokGoscia(dt, rusza); else if (rusza) {
     if (zatrzymanie > 0) zatrzymanie -= dt; else zapas += dt * tempo; tempo = min(1, tempo + dt * 0.55);
-    while (zapas >= KROK) { zapas -= KROK; krok(s, KROK, wejscie(KROK)); poKroku(); for (const e of s.zdarzenia) reaguj(e); if (s.dary && s.licznik < 5.4) { pokazDary(); break; } }
+    while (zapas >= KROK) { zapas -= KROK; krok(s, KROK, wejscie(KROK), kolega.wszedl ? wezWejscia(kolega) : []); poKroku(); for (const e of s.zdarzenia) reaguj(e); if (kolega.wszedl) doWyslania.push(...s.zdarzenia); if (s.dary && s.licznik < 5.4) { pokazDary(); break; } }
   }
-  const d = gra && !wybor ? dt * tempo : 0; synchronizuj(d);
+  if (kolega.wszedl && teraz - nadano > (rusza ? 30 : 250)) nadaj(teraz);
+  const d = rusza ? dt * tempo : 0; synchronizuj(d);
   if (!gra && s.czas === 0) { kamera.position.set(sin(czas * 0.12) * 7, 2.4, cos(czas * 0.12) * 7); kamera.lookAt(0, 1.1, 0); animuj(rycerz, { v: 0 }, dt); } else ustawKamere(max(d, 0.001));
   if (d > 0) krokKrwi(d);
-  if (d > 0) { const a = s.gracz.akcja, o = OSTRZE[rycerz.typ], t = a ? a.t / a.zamach : 0; smugaO.kolor.value.setRGB(...(s.gracz.szalCzas > 0 ? [4, 0.7, 0.2] : a?.mocny ? [1.9, 1.3, 0.6] : [0.8, 0.78, 0.74])); smugaO.krok(rycerz.bron, o?.[0], o?.[1], o && a?.rodzaj === 'cios' && t > (a.mocny || a.ruch === 'mlyn' ? 0.78 : 0.66) && a.t < a.zamach + (a.czas - a.zamach) * 0.75, d); }
+  if (d > 0) for (const g of s.gracze) { const R = model(g), smugaO = smugi[R === rycerz ? 0 : 1], a = g.akcja, o = OSTRZE[R.typ], t = a ? a.t / a.zamach : 0; smugaO.kolor.value.setRGB(...(g.szalCzas > 0 ? [4, 0.7, 0.2] : a?.mocny ? [1.9, 1.3, 0.6] : [0.8, 0.78, 0.74])); smugaO.krok(R.bron, o?.[0], o?.[1], o && a?.rodzaj === 'cios' && t > (a.mocny || a.ruch === 'mlyn' ? 0.78 : 0.66) && a.t < a.zamach + (a.czas - a.zamach) * 0.75, d); }
   zapal = max(0, zapal - dt * 0.3); arena.krok(czas, zapal, niebo.stan.ognie); niebo.krok(dt); MOKRO.value = niebo.stan.mokro;
   blyskW.intensity *= Math.exp(-dt * 7); if (niebo.stan.deszcz > 0.9 && Math.random() < dt * 0.13) { niebo.u.blysk.value = 1; dzwiek.graj('grom'); }
   niebo.pol.intensity = niebo.stan.polMoc + niebo.u.blysk.value * 4; const j = 0.35 + niebo.stan.moc * 0.16; czastki.swiatlo.value.copy(niebo.stan.kolor).multiplyScalar(j).add(niebo.stan.pole.clone().multiplyScalar(niebo.stan.polMoc * 0.35)); czastki.krok(d || (gra ? 0 : dt), czas, niebo.stan.deszcz, arena.zrodla);
