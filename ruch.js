@@ -1,7 +1,13 @@
 // Ruch ciała: krzywe ciosów, kroki ze stopami przyklejonymi do ziemi i ragdoll po śmierci.
 import * as THREE from 'three';
-import { odsun } from './swiat.js';
+import { odsun, zapadniaW } from './swiat.js';
+import { PULAPKA } from './dane.js';
 const { PI, sin, cos, min, max, abs, sqrt, acos, asin, atan2, hypot, random, floor } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), gladko = (t) => { t = max(0, min(1, t)); return t * t * (3 - 2 * t); };
+
+// Podłoże pod punktem: nad otwartą zapadnią i dla tego, co już wpadło, jest nim dno dołu.
+export const teren = { otwarta: () => false };
+export function podloga(q) { const p = zapadniaW(q.x, q.z); return p && (q.y < -0.35 || teren.otwarta(p)) ? -PULAPKA.zapadnia.gleb : 0; }
+const wScianach = (q, r) => { if (q.y > -0.1) return false; const p = zapadniaW(q.x, q.z, 0.5); if (!p) return false; const m = p.r - r; q.x = p.x + max(-m, min(m, q.x - p.x)); q.z = p.z + max(-m, min(m, q.z - p.z)); return true; };
 
 // Pozy: [zamach, trafienie, dobieg]. ty/tx/tz: skręt i pochylenie tułowia, rP*: prawe ramię, lP: łokieć, dP: nadgarstek, rL*/lL: lewa ręka.
 const POZY = {
@@ -95,8 +101,9 @@ export function krokRagdolla(p, dt) {
     for (let it = 0; it < 7; it++) {
       for (const [a, b, d, tylkoMin] of R.wz) { X.subVectors(b.p, a.p); const l = X.length() || 1e-6; if (tylkoMin && l >= d) continue; X.multiplyScalar(((l - d) / l) * 0.5); a.p.add(X); b.p.sub(X); }
       for (const q of Object.values(R.pt)) {
-        if (q.p.y < q.r) { q.p.y = q.r; if (it === 0) { if (q.s.y - q.r > 0.02 && !R.uderzyl) R.uderzyl = true; q.s.x += (q.p.x - q.s.x) * 0.35; q.s.z += (q.p.z - q.s.z) * 0.35; q.s.y = q.p.y + (q.p.y - q.s.y) * 0.05; } }
-        odsun(q.p, q.r);
+        const wDole = wScianach(q.p, q.r), dno = q.r + podloga(q.p);
+        if (q.p.y < dno) { q.p.y = dno; if (it === 0) { if (q.s.y - dno > 0.02 && !R.uderzyl) R.uderzyl = true; q.s.x += (q.p.x - q.s.x) * 0.35; q.s.z += (q.p.z - q.s.z) * 0.35; q.s.y = q.p.y + (q.p.y - q.s.y) * 0.05; } }
+        if (!wDole) odsun(q.p, q.r);
       }
     }
   }
@@ -123,3 +130,33 @@ export class SmugaOstrza {
   }
 }
 export const OSTRZE = { miecz: [0.25, 1.06], topor: [0.62, 0.98], maczuga: [0.5, 0.82], wlocznia: [1.3, 1.85] };
+
+// ---------- łuk ----------
+// Ustawia rękę tak, żeby dłoń była w punkcie cel, a łokieć wychylał się w stronę lok (oba w świecie). waga: 0 zostawia pozę, 1 prowadzi rękę całkiem.
+const KL = 0.29, KP = 0.3125, D1 = V(), D2 = V(), D3 = V(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
+function prowadzReke(p, n, cel, lok, waga) {
+  const r = p['ramie' + n], l = p['lokiec' + n], T = r.parent; T.updateWorldMatrix(true, false); T.worldToLocal(D1.copy(cel)).sub(r.position);
+  const d = max(0.14, min(KL + KP - 0.004, D1.length())), a = acos(max(-1, min(1, (KL * KL + d * d - KP * KP) / (2 * KL * d)))); D1.normalize(); T.getWorldQuaternion(QA).invert(); D2.copy(lok).applyQuaternion(QA); D2.addScaledVector(D1, -D2.dot(D1)).normalize();
+  const u = D3.copy(D1).multiplyScalar(cos(a)).addScaledVector(D2, sin(a)), f = D1.multiplyScalar(d).addScaledVector(u, -KL).normalize(), zg = acos(max(-1, min(1, f.dot(u))));
+  Y.copy(u).negate(); Z.copy(f).addScaledVector(u, -f.dot(u)).normalize(); X.crossVectors(Y, Z); r.quaternion.slerp(QB.setFromRotationMatrix(M.makeBasis(X, Y, Z)), waga); l.rotation.x += (-zg - l.rotation.x) * waga;
+}
+const F = V(), BOK = V(), GORA = V(), LEWA = V(), PRAWA = V(), NOK = V(), KOL = V();
+// Kolejno: dłoń sięga po strzałę za bark, zakłada ją na cięciwę, ciągnie do policzka; po strzale odskakuje w tył, a cięciwa jeszcze drga.
+export function prowadzLuk(p, a, dt, napnij) {
+  if (p.uciete.has('lokiecP') || p.uciete.has('lokiecL') || p.uciete.has('ramieP') || p.uciete.has('ramieL')) return;
+  const n = a.rodzaj === 'luk' ? max(0.001, min(1, a.t)) : 0; if (n) { p.naciag = n; p.poStrz = 0; } else if (p.naciag) { p.poStrz = p.naciag > 0.2 && !a.rodzaj ? 0.5 : 0; p.naciag = 0; } else p.poStrz = max(0, (p.poStrz ?? 0) - dt);
+  const po = p.poStrz, baza = p.bron; if (!n && !po) { baza.rotation.set(PI / 2, 0, 0); napnij(baza, 0, null); return; }
+  const sk = p.grupa.scale.x, k = p.grupa.rotation.y, t = p.czas, q = (a.pochyl ?? 0) + 0.02, drz = n >= 1 ? 1 : 0, waga = n ? gladko(n / 0.1) : gladko(po / 0.3), ciag = gladko((n - 0.3) / 0.66), szarp = po ? sin((0.5 - po) * 11) * Math.exp(-(0.5 - po) * 9) : 0;
+  F.set(sin(k) * cos(q), sin(q), cos(k) * cos(q)); BOK.set(cos(k), 0, -sin(k)); GORA.crossVectors(F, BOK); // BOK: lewa strona postaci
+  p.ramieL.parent.updateWorldMatrix(true, false); p.ramieL.getWorldPosition(LEWA); LEWA.addScaledVector(F, (0.53 + 0.03 * ciag) * sk).addScaledVector(GORA, 0.1 * sk + drz * sin(t * 31) * 0.0025).addScaledVector(BOK, (-0.07 - 0.13 * ciag) * sk + drz * sin(t * 23) * 0.002);
+  prowadzReke(p, 'L', LEWA, NOK.copy(GORA).negate().addScaledVector(BOK, 0.35), waga);
+  // Łuk celuje dokładnie tam, gdzie rycerz, niezależnie od zgięcia łokcia; po strzale pochyla się w przód.
+  Y.copy(GORA).addScaledVector(BOK, -0.16).normalize(); X.crossVectors(Y, F); QA.setFromRotationMatrix(M.makeBasis(X, Y, F)).multiply(QB.setFromAxisAngle(hw.set(1, 0, 0), szarp * 0.5));
+  p.dlonL.rotation.set(0, 0, 0); p.dlonL.updateWorldMatrix(true, false); p.dlonL.getWorldQuaternion(QB).invert(); baza.quaternion.slerp(QB.multiply(QA), waga); baza.updateWorldMatrix(true, false);
+  NOK.set(0, 0, -0.13 - 0.58 * ciag); baza.localToWorld(NOK);
+  if (n) { // dłoń: bark -> kołczan -> cięciwa
+    p.tulow.localToWorld(KOL.set(-0.13 * p.gruby, 0.6, -0.17)); const z = gladko((n - 0.1) / 0.2); PRAWA.copy(KOL).lerp(NOK, z); PRAWA.addScaledVector(BOK, -sin(z * PI) * 0.16 * sk).addScaledVector(F, -0.015 * sk);
+  } else PRAWA.copy(LEWA).addScaledVector(F, (-0.77 - 0.16 * gladko((0.5 - po) * 7)) * sk).addScaledVector(BOK, -0.12 * gladko((0.5 - po) * 7) * sk);
+  prowadzReke(p, 'P', PRAWA, D3.copy(BOK).multiplyScalar(-1 - 0.2 * ciag).addScaledVector(F, -0.5 - 1.1 * ciag).addScaledVector(GORA, 0.05 - 0.45 * ciag), waga);
+  const naC = n > 0.28; napnij(baza, n ? ciag : szarp * 0.12, n > 0.1 ? (naC ? NOK.set(0, 0, -0.13 - 0.58 * ciag) : baza.worldToLocal(NOK.copy(PRAWA))) : null, naC ? 0 : 1 - gladko((n - 0.1) / 0.18));
+}

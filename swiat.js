@@ -28,6 +28,7 @@ export const PULAPKI = [
   ...[[19, 18.6], [16.5, -17.6], [23.4, -17.2], [-21.3, 25.8], [-14.2, 20.3], [7, 18], [-7, -18], [18, -6], [-18, 6]].map(([x, z]) => ({ typ: 'kolce', x, z, r: 1.3 })),
   ...[[-18, -18], [-23, -18.5], [-18.5, -23], [-27, -13], [-13, -27]].map(([x, z], i) => ({ typ: 'ogien', x, z, r: 1.2, f: i * 1.25 })),
   { typ: 'wahadlo', x: 19, z: 13, kat: 0, r: 2.2, f: 0 }, { typ: 'wahadlo', x: -14, z: -14, kat: 0.785, r: 2.2, f: 1.5 },
+  ...[[12, 5], [-12, -5], [-5, 15], [5, -15], [24, 4], [-24, -3], [-4, 27], [4, -27]].map(([x, z]) => ({ typ: 'zapadnia', x, z, r: 1.25 })),
   { typ: 'bagno', x: -20, z: 17.2, r: 2.7 }, { typ: 'bagno', x: -26, z: 13.5, r: 2.5 },
 ];
 // Kąt wahadła w danej chwili.
@@ -36,9 +37,17 @@ const BAGNA = PULAPKI.filter((p) => p.typ === 'bagno');
 export const wBagnie = (o) => !(o.y > 0) && BAGNA.some((b) => hypot(o.x - b.x, o.z - b.z) < b.r);
 export function wPulapce(p, o, mar = 0) {
   const x = o.x - p.x, z = o.z - p.z;
-  if (p.typ === 'kolce') return max(abs(x), abs(z)) < p.r + mar;
+  if (p.typ === 'kolce' || p.typ === 'zapadnia') return max(abs(x), abs(z)) < p.r + mar;
   if (p.typ === 'wahadlo') return abs(x * cos(p.kat) - z * sin(p.kat)) < p.r + mar && abs(x * sin(p.kat) + z * cos(p.kat)) < 0.5 + mar;
   return hypot(x, z) < p.r + mar;
+}
+
+export const ZAPADNIE = PULAPKI.filter((p) => p.typ === 'zapadnia');
+export const zapadniaW = (x, z, mar = 0) => ZAPADNIE.find((p) => wPulapce(p, { x, z }, mar));
+// Przesuwa z dołu na najbliższy brzeg.
+export function zaBrzeg(p, o, mar) {
+  const x = o.x - p.x, z = o.z - p.z, m = p.r + mar; if (max(abs(x), abs(z)) >= m) return;
+  if (abs(x) > abs(z)) o.x = p.x + (x < 0 ? -m : m); else o.z = p.z + (z < 0 ? -m : m);
 }
 
 // ---------- kolizje ----------

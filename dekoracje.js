@@ -5,7 +5,7 @@ import { PULAPKA } from './dane.js';
 import { los, st, tekstura, dodaj, grupa, walec, pudlo, ZELAZO, CZERN, STAL } from './bronie.js';
 import { material } from './grafika.js';
 import { macierz, blok, wiele } from './arena.js';
-import { scalGeo } from './postac.js';
+import { scal, scalGeo } from './postac.js';
 const { PI, sin, cos, hypot } = Math;
 
 // Głaz: kula z szumem i kanciastymi ścianami.
@@ -22,7 +22,7 @@ function drzewo(m) {
   galaz(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3((los() - 0.5) * 0.2, 1, (los() - 0.5) * 0.2).normalize(), 2.1, 0.27, 4); return scalGeo(cz);
 }
 
-export function postawDzielnice(scena, { piasek, murB, deski, OG }) {
+export function postawDzielnice(scena, { piasek, murB, deski, OG, cegla }) {
   const skala = material(piasek, 0.7, 0.7, { skan: 'piasek', barwa: [0.74, 0.76, 0.8] }), kora = st({ color: '#3d3026', roughness: 1 }), D = THREE.DoubleSide;
   const plotno = ['#8f2f24', '#2f4a6b', '#5d6338'].map((k) => st({ side: D, roughness: 0.95, map: tekstura(512, 256, (c) => { c.fillStyle = '#c9b48a'; c.fillRect(0, 0, 512, 256); c.fillStyle = k; for (let i = 0; i < 8; i++) c.fillRect(i * 64, 0, 32, 256); for (let i = 0; i < 5000; i++) { c.fillStyle = i % 2 ? '#0001' : '#fff1'; c.fillRect(los() * 512, los() * 256, 2, 7); } const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0.6, '#2a1c0c00'); g.addColorStop(1, '#2a1c0cb0'); c.fillStyle = g; c.fillRect(0, 0, 512, 256); }) }));
   const gruz = []; let nn = 0;
@@ -48,12 +48,21 @@ export function postawDzielnice(scena, { piasek, murB, deski, OG }) {
   // ---------- pułapki ----------
   const ruch = [], plama = st({ color: '#15130c', roughness: 0.16, metalness: 0.1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, alphaMap: tekstura(256, 256, (c) => { c.fillStyle = '#000'; c.fillRect(0, 0, 256, 256); c.filter = 'blur(7px)'; c.fillStyle = '#eee'; for (let i = 0; i < 40; i++) { const k = i * 0.157; c.beginPath(); c.ellipse(128 + sin(k) * 62, 128 + cos(k) * 62, 34 + los() * 16, 30 + los() * 16, k, 0, 7); c.fill(); } c.beginPath(); c.arc(128, 128, 75, 0, 7); c.fill(); }, 1, 1, false) });
   const kolec = new THREE.ConeGeometry(0.045, 0.85, 8), ostrza = scalGeo(Array.from({ length: 36 }, (_, i) => ({ g: kolec, m: macierz(((i % 6) - 2.5) * 0.42, 0, (Math.floor(i / 6) - 2.5) * 0.42) }))), dziury = scalGeo(Array.from({ length: 36 }, (_, i) => ({ g: new THREE.CircleGeometry(0.075, 10), m: macierz(((i % 6) - 2.5) * 0.42, 0.085, (Math.floor(i / 6) - 2.5) * 0.42, 0, 1, 1, 1, -PI / 2) })));
+  const G = PULAPKA.zapadnia.gleb + 0.02, matDolu = material(cegla, 1, 1, { skan: 'mur', barwa: [1.3, 1.2, 1.1], side: THREE.BackSide, vertexColors: true }); // im głębiej, tym ciemniej
   PULAPKI.forEach((p, nr) => {
     const g = grupa(scena, p.x, 0, p.z); g.rotation.y = p.kat ?? 0;
     if (p.typ === 'kolce') {
       dodaj(g, pudlo(2.72, 0.07, 2.72), ZELAZO, 0, 0.045, 0); for (const k of [0, 1, 2, 3]) dodaj(g, pudlo(2.9, 0.13, 0.16), deski, sin(k * PI / 2) * 1.38, 0.065, cos(k * PI / 2) * 1.38, 0, k * PI / 2, 0); dodaj(g, dziury, CZERN);
       const o = new THREE.Mesh(ostrza, STAL); o.castShadow = true; o.position.set(p.x, -0.5, p.z); o.userData.ruchoma = true; scena.add(o);
       ruch.push((q, dt) => { const cel = q.stan === 2 ? 0.48 : q.stan === 1 ? -0.3 + sin(q.t * 70) * 0.015 : -0.5; o.position.y += (cel - o.position.y) * Math.min(1, dt * (q.stan === 2 ? 38 : 7)); });
+    } else if (p.typ === 'zapadnia') {
+      const R = p.r; for (const k of [0, 1, 2, 3]) dodaj(g, pudlo(R * 2 + 0.36, 0.12, 0.18), deski, sin(k * PI / 2) * (R + 0.09), 0.03, cos(k * PI / 2) * (R + 0.09), 0, k * PI / 2, 0);
+      const dol = new THREE.Group(), sc = blok(R * 2, G, R * 2), y = sc.attributes.position, kol = new Float32Array(y.count * 3); for (let i = 0; i < y.count; i++) kol.fill(y.getY(i) > 0 ? 1.1 : 0.16, i * 3, i * 3 + 3); sc.setAttribute('color', new THREE.BufferAttribute(kol, 3)); dodaj(dol, sc, matDolu, 0, -G / 2, 0).castShadow = false;
+      const pal = new THREE.ConeGeometry(0.06, 0.75, 7); dodaj(dol, scalGeo(Array.from({ length: 25 }, (_, i) => ({ g: pal, m: macierz(((i % 5) - 2) * 0.46 + (los() - 0.5) * 0.12, 0.36 - G, (Math.floor(i / 5) - 2) * 0.46 + (los() - 0.5) * 0.12, 0, 1, 0.8 + los() * 0.4, 1, (los() - 0.5) * 0.3, (los() - 0.5) * 0.3) }))), ZELAZO);
+      const klapy = [-1, 1].map((zn) => { const k = new THREE.Group(); k.position.x = zn * R; const pl = new THREE.Group(); for (let i = 0; i < 5; i++) dodaj(pl, pudlo(R - 0.012, 0.055, R * 0.4 - 0.012), deski, -zn * R / 2, 0.005 + los() * 0.012, (i - 2) * R * 0.4, 0, 0, (los() - 0.5) * 0.012); for (const q of [-0.7, 0.7]) { dodaj(pl, pudlo(R * 0.86, 0.014, 0.1), ZELAZO, -zn * R * 0.43, 0.042, q * R); dodaj(pl, walec(0.035, 0.035, 0.2, 10), ZELAZO, 0, 0.04, q * R, PI / 2); for (const x of [0.25, 0.55, 0.8]) dodaj(pl, new THREE.SphereGeometry(0.018, 8, 5), ZELAZO, -zn * R * x, 0.05, q * R); } scal(pl); k.add(pl); return k; });
+      const o = new THREE.Group(); o.position.set(p.x, 0, p.z); o.add(dol, ...klapy); o.traverse((q) => { q.userData.ruchoma = true; }); dol.visible = false; scena.add(o); let a = 0, v = 0;
+      // Klapy opadają pod własnym ciężarem i odbijają się od ścian dołu, a wracają wolno, na kołowrocie.
+      ruch.push((q, dt, t) => { const h = Math.min(dt, 1 / 30); if (q.stan === 2) { v += 34 * cos(a) * h + (a > 1.2 ? -4 * v * h : 0); a += v * h; if (a > 1.5) { a = 1.5; v *= -0.28; } } else { v = 0; a = Math.max(0, a - dt * (q.stan === 3 ? 0.9 : 3)); } const dr = q.stan === 1 ? 0.02 + 0.022 * sin(t * 70) : 0; klapy[0].rotation.z = -a - dr; klapy[1].rotation.z = a + dr; dol.visible = a + dr > 0.004; });
     } else if (p.typ === 'ogien') {
       dodaj(g, new THREE.TorusGeometry(p.r, 0.09, 8, 36), ZELAZO, 0, 0.05, 0, PI / 2); for (let i = -3; i <= 3; i++) { const d = 2 * Math.sqrt(p.r ** 2 - (i * 0.32) ** 2); dodaj(g, pudlo(0.07, 0.06, d), ZELAZO, i * 0.32, 0.06, 0); } dodaj(g, pudlo(p.r * 2, 0.05, 0.08), ZELAZO, 0, 0.05, 0);
       const zar = new THREE.MeshBasicMaterial({ color: '#000' }), m = dodaj(g, new THREE.CircleGeometry(p.r, 32), zar, 0, 0.02, 0, -PI / 2); m.castShadow = false; const od = OG.length; for (let i = 0; i < 4; i++) OG.push([p.x + sin(i * 1.57) * 0.5, 0.05, p.z + cos(i * 1.57) * 0.5, 0.001]); let moc = 0;

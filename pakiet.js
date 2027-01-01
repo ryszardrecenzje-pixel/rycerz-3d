@@ -25,7 +25,7 @@ export function wezWejscia(k) {
 export function dodajWejscia(k, d) { lista(d.l, 60).forEach((t, i) => { const we = czytajWe(t), n = l(d.n, -1) + i; if (we && n > (k.we.at(-1)?.n ?? k.ack)) k.we.push({ n, we }); }); }
 
 // ---------- obraz areny ----------
-const POLA_W = ['id', 'x', 'y', 'z', 'kat', 'hp', 'maxHp', 'atak', 'ogluszony', 'szarza', 'lezy', 'predkosc', 'nrCiosu', 'ciosNr', 'cofa', 'uskok'], POLA_P = ['id', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'graw', 'grot'], POLA_L = ['id', 'x', 'z', 'y', 'ile'], POLA_WB = ['x', 'y', 'z', 'dx', 'dy', 'dz'];
+const POLA_W = ['id', 'x', 'y', 'z', 'kat', 'hp', 'maxHp', 'atak', 'ogluszony', 'szarza', 'lezy', 'predkosc', 'nrCiosu', 'ciosNr', 'cofa', 'uskok', 'dol'], POLA_P = ['id', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'graw', 'grot'], POLA_L = ['id', 'x', 'z', 'y', 'ile'], POLA_WB = ['x', 'y', 'z', 'dx', 'dy', 'dz'];
 const wyjmij = (o, pola) => pola.map((k) => o[k] ?? 0), wloz = (t, pola) => Object.fromEntries(pola.map((k, i) => [k, l(t[i])]));
 export const pakujStan = (s, { ack, gra, stoi, zdarzenia }) => tekst({ r: 'stan', a: ack, gra, stoi, c: s.czas, f: s.fala, st: s.stan, li: s.licznik, pk: s.punkty, po: s.pokonani, ko: s.kolejka.length, se: s.seria, d: s.dary, g: s.gracze,
   w: s.wrogowie.map((w) => [w.rodzaj, w.bron, w.brak ?? '', (w.grozny ? 1 : 0) + (w.tarcza ? 2 : 0), ...wyjmij(w, POLA_W)]), o: s.pociski.map((p) => [p.typ, ...wyjmij(p, POLA_P)]), i: s.lezace.map((p) => [p.typ, p.pion ? 1 : 0, p.wbita ? wyjmij(p.wbita, POLA_WB) : 0, ...wyjmij(p, POLA_L)]), b: s.beczki.map((b) => [b.id, b.nr, b.x, b.z, b.lont]), t: s.pulapki.map((p) => [p.stan, p.t]), e: zdarzenia });

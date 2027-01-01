@@ -59,7 +59,8 @@ export const WROGOWIE = {
 // Sposób walki wrogów: prędkości to wielokrotność szybkości wroga, szanse 0..1, czasy w sekundach.
 export const WALKA = { rozped: 9, doskok: 1.2, odKiedy: 0.45, krazenie: 0.42, odstep: 1, czekaj: 4.3, riposta: 0.3, krokWTyl: 0.5, czasKroku: 0.4, uskok: 0.2, czasUskoku: 0.28, predkoscUskoku: 1.9 };
 // Pułapki ranią każdego. wrog: obrażenia zadawane wrogom, boss dostaje ulamekBossa z nich.
-export const PULAPKA = { ulamekBossa: 0.35, kolce: { gracz: 20, wrog: 60, zwloka: 0.55, czas: 0.9, odnowa: 1.8 }, ogien: { gracz: 9, wrog: 24, okres: 6, czas: 1.5, ostrzega: 0.9, co: 0.4 }, wahadlo: { gracz: 30, wrog: 95, tempo: 2.1, wychyl: 1.1, ramie: 2.5, odrzut: 11 }, bagno: 0.5 };
+export const PULAPKA = { ulamekBossa: 0.35, kolce: { gracz: 20, wrog: 60, zwloka: 0.55, czas: 0.9, odnowa: 1.8 }, ogien: { gracz: 9, wrog: 24, okres: 6, czas: 1.5, ostrzega: 0.9, co: 0.4 }, wahadlo: { gracz: 30, wrog: 95, tempo: 2.1, wychyl: 1.1, ramie: 2.5, odrzut: 11 }, bagno: 0.5,
+  zapadnia: { gracz: 24, wrog: 170, zwloka: 0.55, czas: 2.2, odnowa: 2.5, gleb: 2.6, lezy: 0.6, wspina: 1.1 } }; // gleb: głębokość dołu; lezy i wspina: ile trwa leżenie na dnie i wychodzenie
 export const SZARZA = { co: 6, zapowiedz: 0.8, czas: 0.9, predkosc: 14 };
 export const SKOK = { zapowiedz: 0.4, czas: 0.32, predkosc: 13 };
 export const GARDA = 3; // tyle lekkich ciosów wytrzymuje tarcza wroga; mocny cios i kopniak łamią ją od razu

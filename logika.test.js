@@ -224,7 +224,7 @@ test('własne przyciski: zajęty zamienia się miejscami, uszkodzony zapis nie p
 });
 
 test('plan areny: skarby, beczki, bramy, start i pułapki stoją na wolnym miejscu', () => {
-  for (const [x, z, r] of [[0, 0, 4], ...DZIELNICE.map((d) => [d.x, d.z, 0.9]), ...BECZKI.gdzie.map(([x, z]) => [x, z, 0.5]), ...BRAMY.map((b) => [b.x, b.z, 0.8]), ...PULAPKI.filter((p) => p.typ === 'kolce' || p.typ === 'ogien').map((p) => [p.x, p.z, 1])]) assert.ok(!przeszkodaW(x, 0, z, r), x + ' ' + z);
+  for (const [x, z, r] of [[0, 0, 4], ...DZIELNICE.map((d) => [d.x, d.z, 0.9]), ...BECZKI.gdzie.map(([x, z]) => [x, z, 0.5]), ...BRAMY.map((b) => [b.x, b.z, 0.8]), ...PULAPKI.filter((p) => p.typ === 'kolce' || p.typ === 'ogien' || p.typ === 'zapadnia').map((p) => [p.x, p.z, 1])]) assert.ok(!przeszkodaW(x, 0, z, r), x + ' ' + z);
   for (const p of PRZESZKODY) assert.ok(Math.hypot(p.x, p.z) < ARENA - 1);
 });
 
@@ -291,4 +291,14 @@ test('sieć: śmieci z cudzego komputera nie psują gry', () => {
   assert.deepEqual(d.gracze[1].bronie, ['miecz']); assert.equal(d.gracze[1].akcja.ruch, 'prawo'); assert.equal(d.wrogowie.length, 1); assert.deepEqual(d.dary, []); assert.equal(d.kolejka, 500);
   const q = nowySwiat(ziarno(1)); wpiszStan(q, d, [{ n: 1, we: czytajWe([0, 1, 0, 0, 0, 0, 1, 0]) }], DT); plyn(q, DT); assert.ok(Number.isFinite(q.gracz.x));
   assert.equal(czytajWe([1, NaN, 0, 0, 0, 0, 0, 0]), null); assert.equal(czytajWe('x'), null); const k = { we: [], ack: 0, pusto: 0 }; dodajWejscia(k, { n: 'x', l: [1, {}] }); assert.equal(k.we.length, 0);
+});
+
+test('zapadnia: kto stoi, wpada i wychodzi, skok ratuje, zwykły wróg ginie, boss wychodzi', () => {
+  const p = PULAPKI.find((q) => q.typ === 'zapadnia'), Z = PULAPKA.zapadnia;
+  const gracz = (we) => { const { s, g } = pojedynek(['miecz'], 'piechur', -20); Object.assign(g, { x: p.x + 0.3, z: p.z }); let dno = 0; for (let i = 0; i < 300; i++) { krok(s, DT, we(i)); dno = Math.min(dno, g.y); } return { g, dno, s }; };
+  const a = gracz(() => ({})); assert.equal(a.g.hp, 100 - Z.gracz); assert.equal(a.dno, -Z.gleb); assert.equal(a.g.y, 0); assert.equal(a.g.dol, 0); assert.ok(!wPulapce(p, a.g), 'stoi na brzegu');
+  assert.equal(gracz((i) => ({ dx: i < 40 ? 1 : 0, dz: 0 })).g.hp, 100, 'ucieczka po trzasku');
+  const wrog = (rodzaj) => { const { s, w, g } = pojedynek(['miecz'], rodzaj, 0); g.x = -20; Object.assign(w, { x: p.x, z: p.z, hp: w.maxHp }); for (let i = 0; i < 300; i++) krok(s, DT, {}); return { s, w }; };
+  assert.equal(wrog('piechur').s.wrogowie.length, 0); const b = wrog('czarny').w; assert.ok(b.hp > 0 && b.hp < b.maxHp); assert.equal(b.dol, 0); assert.ok(!wPulapce(p, b));
+  const { s, g } = pojedynek(['miecz'], 'piechur', -20); Object.assign(g, { x: p.x - 2.2, z: p.z }); const q = s.pulapki.find((o) => o.x === p.x && o.z === p.z); q.stan = 2; q.t = 2; for (let i = 0; i < 70; i++) krok(s, DT, { dx: 1, dz: 0, skok: i === 0 }); assert.equal(g.hp, 100, 'przeskok nad dołem');
 });

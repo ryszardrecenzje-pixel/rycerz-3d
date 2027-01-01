@@ -1,5 +1,5 @@
 // Zasady gry bez grafiki. Kąt 0 patrzy w stronę +z, kierunek = (sin kąt, cos kąt).
-import { PULAPKI, DZIELNICE, odsun, przeszkodaW, zaslona, wolnaDroga, kierunek, wPulapce, wBagnie, wychylenie } from './swiat.js';
+import { PULAPKI, DZIELNICE, odsun, przeszkodaW, zaslona, wolnaDroga, kierunek, wPulapce, wBagnie, wychylenie, zapadniaW, zaBrzeg } from './swiat.js';
 import { ARENA, BRAMY, PULAPKA, RYCERZ, CEL_FALI, BRONIE, RZUT, OSZCZEP, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, WALKA, SZARZA, SKOK, GARDA, CIECIE, ASYSTA, FALA, LUPY, RAZEM, BLOK, FIZYKA, RUCHY, COMBO, CIAG, KOPNIAK, SZAL, SERIA, BECZKI, DARY, skladFali, bossFali } from './dane.js';
 
 const { sin, cos, atan2, min, max, sqrt, abs, PI } = Math;
@@ -10,7 +10,7 @@ const katDo = (a, b) => atan2(b.x - a.x, b.z - a.z);
 // s.gracze: gospodarz i najwyżej jeden znajomy. s.gracz wskazuje tego, kogo dotyczy liczony właśnie krok, a między krokami gracza przy tym komputerze (s.ja).
 const zdarz = (s, e) => { e.g = s.gracz.nr; s.zdarzenia.push(e); };
 const zywi = (s) => s.gracze.filter((g) => g.hp > 0);
-export const nowyGracz = (nr = 0) => ({ nr, x: 0, y: 0, z: 0, vy: 0, kat: 0, ruchKat: 0, ciag: '', ciagCzas: 0, poUniku: 0, r: RYCERZ.r, hp: RYCERZ.hp, bronie: [], wybrana: 0, strzaly: RYCERZ.strzaly, akcja: null, naciag: 0, unik: 0, przerwaUniku: 0, katUniku: 0, predkosc: 0, bol: 0, seria: 0, hpMax: RYCERZ.hp, kondycja: RYCERZ.kondycja, kondMax: RYCERZ.kondycja, oddech: 0, blok: 0, ogluszony: 0, szal: 0, szalCzas: 0, ratunek: 0, wybral: false,
+export const nowyGracz = (nr = 0) => ({ nr, x: 0, y: 0, z: 0, vy: 0, kat: 0, ruchKat: 0, ciag: '', ciagCzas: 0, poUniku: 0, r: RYCERZ.r, hp: RYCERZ.hp, bronie: [], wybrana: 0, strzaly: RYCERZ.strzaly, akcja: null, naciag: 0, unik: 0, przerwaUniku: 0, katUniku: 0, predkosc: 0, bol: 0, seria: 0, hpMax: RYCERZ.hp, kondycja: RYCERZ.kondycja, kondMax: RYCERZ.kondycja, oddech: 0, blok: 0, ogluszony: 0, szal: 0, szalCzas: 0, ratunek: 0, dol: 0, wybral: false,
   mod: { rany: 1, oddech: 1, kradziez: 0, krytyk: 0, pancerz: 1, tempo: 1, parowanie: 0, blok: 1, pociski: 1, szal: 1 } });
 export function dodajGracza(s, dawny) { // dawny: rycerz znajomego, który wraca po zerwanym połączeniu
   const g = dawny ?? { ...nowyGracz(1), bronie: ['miecz'] }; g.x = s.gracze[0].x + 1.4; g.z = s.gracze[0].z; g.y = g.vy = 0; odsun(g); s.gracze[1] = g; return g;
@@ -54,13 +54,28 @@ export function wybierzDar(s, i, g = s.gracz) { // każdy wybiera dla siebie, pr
 function poloz(s, typ, x, z, ile = 1, znika = 0, pion = false, y = 1.1) { // pion: wbita w piasek, inaczej spada z wysokości y
   const d = sqrt(x * x + z * z), m = d > ARENA - 1.5 ? (ARENA - 1.5) / d : 1;
   const p = { id: s.id++, typ, x: x * m, z: z * m, r: 0.3, ile, znika, pion, y };
-  odsun(p, p.r, 0);
+  odsun(p, p.r, 0); const zap = zapadniaW(p.x, p.z, 0.3); if (zap) zaBrzeg(zap, p, 0.4); // nad otwartym dołem wisiałaby w powietrzu
   s.lezace.push(p);
   const bronie = s.lezace.filter((l) => BRONIE[l.typ]);
   if (bronie.length > LUPY.limitBroni) s.lezace.splice(s.lezace.indexOf(bronie[0]), 1);
 }
 
 // ---------- pułapki ----------
+// Upadek pod zapadnię: lot, chwila na dnie, wspinaczka na brzeg. dol: WLOCIE podczas spadania, potem czas do wyjścia.
+const WLOCIE = 9;
+function krokDolu(s, o, dt, naDnie) {
+  const P = PULAPKA.zapadnia, p = zapadniaW(o.x, o.z, 1.2); if (!p) { o.dol = o.y = o.vy = 0; return; }
+  const m0 = max(0.3, p.r - o.r), x = o.x - p.x, z = o.z - p.z;
+  if (o.dol >= WLOCIE) {
+    o.vy -= FIZYKA.graw * dt; o.y += o.vy * dt; o.x = p.x + max(-m0, min(m0, x)); o.z = p.z + max(-m0, min(m0, z));
+    if (o.y <= -P.gleb) { o.y = -P.gleb; o.vy = 0; o.dol = P.lezy + P.wspina; naDnie(P); }
+    return;
+  }
+  o.dol -= dt; if (o.dol > P.wspina) return;
+  if (o.dol <= 0) { zaBrzeg(p, o, o.r + 0.1); o.dol = o.y = 0; return; }
+  const t = 1 - o.dol / P.wspina, os = abs(x) > abs(z) ? 'x' : 'z', q = o[os] - p[os], zn = q < 0 ? -1 : 1, m = t < 0.7 ? m0 : m0 + ((p.r + o.r + 0.1 - m0) * (t - 0.7)) / 0.3;
+  o[os] = p[os] + zn * min(max(m0, m), abs(q) + 4 * dt); o.y = -P.gleb * (1 - min(1, t / 0.8)); o.kat = os === 'x' ? (zn * PI) / 2 : zn < 0 ? PI : 0;
+}
 function krokPulapek(s, dt) {
   const cele = [...zywi(s), ...s.wrogowie]; for (const o of cele) o.poPulapce = max(0, (o.poPulapce ?? 0) - dt);
   const ran = (p, o, kat, przerwa, odrzut, wyrzut) => {
@@ -69,7 +84,12 @@ function krokPulapek(s, dt) {
   };
   const zmien = (p, stan, t = 0) => { p.stan = stan; p.t = t; zdarz(s, { typ: 'pulapka', co: p.typ, stan, x: p.x, z: p.z }); };
   for (const p of s.pulapki) {
-    if (p.typ === 'kolce') { // 0: czeka, 1: trzask pod stopą, 2: ostrza w górze, 3: chowa się
+    if (p.typ === 'zapadnia') { // 0: czeka, 1: deski trzeszczą, 2: otwarta, 3: zamyka się. Nie zamyka się nad nikim.
+      const P = PULAPKA.zapadnia; p.t -= dt;
+      if (p.stan === 0) { if (cele.some((o) => !(o.y > 0) && !o.dol && o.hp > 0 && wPulapce(p, o))) zmien(p, 1, P.zwloka); }
+      else if (p.t <= 0 && !(p.stan === 2 && cele.some((o) => o.dol > 0 && o.hp > 0 && wPulapce(p, o, 1.2)))) zmien(p, (p.stan + 1) % 4, p.stan === 1 ? P.czas : P.odnowa);
+      if (p.stan === 2) for (const o of cele) if (!(o.y > 0) && !o.dol && o.hp > 0 && wPulapce(p, o, -0.15)) { o.dol = WLOCIE; o.vy = 0; if (!s.gracze.includes(o)) o.atak = o.szarza = 0; zdarz(s, { typ: 'wpadl', x: o.x, z: o.z }); }
+    } else if (p.typ === 'kolce') { // 0: czeka, 1: trzask pod stopą, 2: ostrza w górze, 3: chowa się
       const P = PULAPKA.kolce; p.t -= dt;
       if (p.stan === 0) { if (cele.some((o) => !(o.y > 0) && o.hp > 0 && wPulapce(p, o))) zmien(p, 1, P.zwloka); }
       else if (p.t <= 0) zmien(p, (p.stan + 1) % 4, p.stan === 1 ? P.czas : P.odnowa);
@@ -140,6 +160,7 @@ export function przewiduj(s, dt, we) { s.zdarzenia = []; if (s.gracz.hp > 0 && s
 
 function wstan(s, g, ulamek) {
   Object.assign(g, { hp: g.hpMax * ulamek, kondycja: g.kondMax, ratunek: 0, y: 0, vy: 0, akcja: null, ciag: '', naciag: 0, blok: 0, unik: 0, ogluszony: 0, predkosc: 0 });
+  const p = g.dol > 0 && zapadniaW(g.x, g.z, 1.2); if (p) zaBrzeg(p, g, g.r + 0.1); g.dol = 0;
   s.gracz = g; zdarz(s, { typ: 'wstal' });
 }
 function krokRatunku(s, dt) {
@@ -191,6 +212,7 @@ function krokGracza(s, dt, we) {
   g.szalCzas = max(0, g.szalCzas - dt);
   if (we.szal && g.szal >= 100) { g.szal = 0; g.szalCzas = SZAL.czas; g.kondycja = g.kondMax; zdarz(s, { typ: 'szal' }); }
   if ((g.oddech -= dt) <= 0) g.kondycja = min(g.kondMax, g.kondycja + RYCERZ.regeneracja * g.mod.oddech * (g.blok > 0 ? 0.35 : 1) * dt);
+  if (g.dol > 0) { g.akcja = null; g.ciag = ''; g.naciag = g.blok = g.unik = g.ogluszony = g.predkosc = 0; krokDolu(s, g, dt, (P) => { if (!s.gosc) zranGracza(s, P.gracz, g.kat, null, false, true); }); return; }
   // Grawitacja; w ciosie z powietrza rycerz spada szybciej.
   if (g.y > 0 || g.vy > 0) { g.vy -= FIZYKA.graw * (g.akcja?.ruch === 'grom' ? FIZYKA.pikowanie : 1) * dt; g.y += g.vy * dt; if (g.y <= 0) { g.y = g.vy = 0; zdarz(s, { typ: 'ladowanie' }); } }
   g.poUniku = max(0, g.poUniku - dt);
@@ -373,9 +395,9 @@ function padl(s, w, kat, glowa) {
   if (w.boss || s.los() < LUPY.mikstura) poloz(s, 'mikstura', w.x - 0.6, w.z);
 }
 // kto: wróg zadający cios (null dla pocisku lub wybuchu); mozna: czy tarcza to zatrzyma
-function zranGracza(s, ile, kat, kto = null, mozna = true) {
+function zranGracza(s, ile, kat, kto = null, mozna = true, naDnie = false) {
   const g = s.gracz;
-  if (g.unik > 0 || g.hp <= 0) return false;
+  if (g.unik > 0 || g.hp <= 0 || (g.dol > 0 && !naDnie)) return false; // do dołu nie sięga żaden cios
   ile *= g.mod.pancerz;
   if (g.blok > 0 && mozna && abs(roznica(kat + PI, g.kat)) < BLOK.kat) {
     if (g.blok < BLOK.parowanie + g.mod.parowanie) {
@@ -414,9 +436,10 @@ function krokWrogow(s, dt) {
     }
     if (w.brak && w.hp > 0 && (w.hp -= CIECIE.krwawienie * dt) <= 0) padl(s, w, w.kat + PI, false);
     if (w.hp <= 0) continue;
+    if (w.dol > 0) { w.vx = w.vz = w.bx = w.bz = 0; krokDolu(s, w, dt, (P) => zranWroga(s, w, P.wrog * (w.boss ? PULAPKA.ulamekBossa : 1), w.kat, 0, 0.3, false, 'pulapka')); continue; }
     if (w.y > 0) w.bx = w.bz = 0; else if (w.ogluszony > 0) { w.ogluszony -= dt; w.bx = w.bz = 0; } else mysl(s, w, dt);
-    for (const q of s.wrogowie) if (q !== w) { const o = odl(w, q), m = w.r + q.r + 0.15; if (o < m && o > 0.001) { w.x += ((w.x - q.x) / o) * (m - o) * 0.4; w.z += ((w.z - q.z) / o) * (m - o) * 0.4; } }
-    for (const q of cele) { const o = odl(w, q), m = w.r + q.r; if (o < m && o > 0.001) { w.x += ((w.x - q.x) / o) * (m - o); w.z += ((w.z - q.z) / o) * (m - o); } }
+    for (const q of s.wrogowie) if (q !== w && !q.dol) { const o = odl(w, q), m = w.r + q.r + 0.15; if (o < m && o > 0.001) { w.x += ((w.x - q.x) / o) * (m - o) * 0.4; w.z += ((w.z - q.z) / o) * (m - o) * 0.4; } }
+    for (const q of cele) if (!q.dol) { const o = odl(w, q), m = w.r + q.r; if (o < m && o > 0.001) { w.x += ((w.x - q.x) / o) * (m - o); w.z += ((w.z - q.z) / o) * (m - o); } }
     const x0 = w.x, z0 = w.z; odBeczek(s, w); const x1 = w.x, z1 = w.z; odsun(w);
     // Szarża zakończona na murze ogłusza szarżującego.
     if (w.szarza > 0 && (w.x - x1) ** 2 + (w.z - z1) ** 2 > 0.01) { w.szarza = 0; w.ogluszony = w.odslona = 1.3; zdarz(s, { typ: 'oMur', x: w.x, z: w.z }); }
@@ -508,7 +531,7 @@ function krokPociskow(s, dt) {
     if (p.koniec) break;
     if (w1.y <= 0.05 || w1.x * w1.x + w1.z * w1.z > (ARENA - 0.2) ** 2 || przeszkodaW(w1.x, w1.y, w1.z)) {
       p.koniec = true;
-      zdarz(s, { typ: 'uderzenie', x: w1.x, y: max(0.05, w1.y), z: w1.z });
+      zdarz(s, { typ: 'uderzenie', x: w1.x, y: max(0.05, w1.y), z: w1.z, ...(!bron && { k: [p.vx / v, p.vy / v, p.vz / v] }) });
       if (p.grot) { poloz(s, p.typ, p.x, p.z, 1, 0, true); const l = s.lezace.at(-1); if (l) l.wbita = { x: p.x, y: p.y, z: p.z, dx: p.vx / v, dy: p.vy / v, dz: p.vz / v }; }
       else if (bron) poloz(s, p.typ, p.x, p.z, 1, 0, false, max(0.1, p.y)); else if (p.moj && s.los() < 0.6) poloz(s, 'strzaly', p.x, p.z, 1, 25);
     }

@@ -46,11 +46,11 @@ export function upiecz(rysownik, nazwa, n = 2048, sila = 3) {
 export const MOKRO = { value: 0 };
 // Powtarzanie i rozmaitość: skala UV w shaderze, plamy w skali świata, a w deszczu mokre kałuże.
 export function material(t, px, py, o = {}) {
-  const { grunt, skan, barwa = [1, 1, 1], ...reszta } = o, kol = { value: new THREE.Vector3(1, 1, 1) }, wzor = { pK: { value: t.k }, pN: { value: t.n } }, m = new THREE.MeshStandardMaterial({ map: t.k, normalMap: t.n, roughnessMap: t.s, ...reszta }), skala = { value: new THREE.Vector2(px, py) };
+  const { grunt, doly, skan, barwa = [1, 1, 1], ...reszta } = o, kol = { value: new THREE.Vector3(1, 1, 1) }, wzor = { pK: { value: t.k }, pN: { value: t.n } }, m = new THREE.MeshStandardMaterial({ map: t.k, normalMap: t.n, roughnessMap: t.s, ...reszta }), skala = { value: new THREE.Vector2(px, py) };
   // Skan zastępuje wzór; na gruncie wzór piasku zostaje i przysypuje spękaną ziemię.
   if (skan) gdySkan(skan, (q) => { m.map = q.kolor; m.normalMap = q.normalne; m.roughnessMap = q.arm; kol.value.set(...barwa); });
   m.onBeforeCompile = (s) => {
-    s.uniforms.barwa = kol; if (grunt) Object.assign(s.uniforms, wzor);
+    s.uniforms.barwa = kol; if (doly) s.uniforms.doly = { value: doly.map((p) => new THREE.Vector3(p.x, p.z, p.r)) }; if (grunt) Object.assign(s.uniforms, wzor);
     s.uniforms.skala = skala; s.uniforms.mokro = MOKRO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 skala; varying vec3 vSw;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv *= skala; vNormalMapUv *= skala; vRoughnessMapUv *= skala;').replace('#include <project_vertex>', `#include <project_vertex>
       vec4 sw4 = vec4(transformed, 1.);
@@ -58,8 +58,9 @@ export function material(t, px, py, o = {}) {
         sw4 = instanceMatrix * sw4;
       #endif
       vSw = (modelMatrix * sw4).xyz;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float mokro; uniform vec3 barwa; varying vec3 vSw; float kaluza, nawiane; ${grunt ? 'uniform sampler2D pK, pN;' : ''} ${SZUM}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float mokro; uniform vec3 barwa; varying vec3 vSw; float kaluza, nawiane; ${grunt ? 'uniform sampler2D pK, pN;' : ''} ${doly ? `uniform vec3 doly[${doly.length}];` : ''} ${SZUM}`)
+      .replace('#include <map_fragment>', `${doly ? `for (int i = 0; i < ${doly.length}; i++) { vec2 wd = abs(vSw.xz - doly[i].xy); if (max(wd.x, wd.y) < doly[i].z) discard; }` : ''}
+        #include <map_fragment>
         diffuseColor.rgb *= barwa;
         ${grunt ? `vec4 drugi = texture2D(map, mat2(.8,.6,-.6,.8) * vMapUv * .37 + .31); diffuseColor.rgb = mix(diffuseColor.rgb, drugi.rgb * barwa, smoothstep(.35, .65, szum(vSw.xz * .35)) * .35); nawiane = smoothstep(.36, .58, fbm3(vSw.xz * .33 + 11.) + (szum(vSw.xz * 6.) - .5) * .12) * .8 + .2; diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(pK, vMapUv).rgb, nawiane);
         float rr = length(vSw.xz), udep = fbm3(vSw.xz * .28 + 3.); diffuseColor.rgb *= mix(.72, 1.18, udep) * mix(1., .62, smoothstep(17., 22., rr)); kaluza = 0.; if (mokro > .01) kaluza = mokro * smoothstep(.5, .6, fbm3(vSw.xz * .22 + 7.));` : `diffuseColor.rgb *= .72 + .64 * fbm3(vec2(vSw.x + vSw.z, vSw.y) * .45); diffuseColor.rgb *= mix(.6, 1., smoothstep(-.1, 1.1, vSw.y)); kaluza = 0.;`}
@@ -143,20 +144,24 @@ export class Obraz {
       void main(){ gl_FragColor = vec4(q(0.,0.) * .25 + (q(-1.,-1.) + q(1.,-1.) + q(-1.,1.) + q(1.,1.)) * .125 + (q(-2.,0.) + q(2.,0.) + q(0.,-2.) + q(0.,2.)) * .0625, 1.); }`, { t: V(null), px: V(new THREE.Vector2()), prog: V(0) });
     this.pGora = new Przebieg(`${tk} uniform sampler2D t, d; uniform vec2 px; vec3 q(float x, float y){ return texture2D(d, u + vec2(x, y) * px).rgb; } void main(){ gl_FragColor = vec4(texture2D(t, u).rgb + (q(0.,0.) * 4. + (q(-1.,0.) + q(1.,0.) + q(0.,-1.) + q(0.,1.)) * 2. + q(-1.,-1.) + q(1.,-1.) + q(-1.,1.) + q(1.,1.)) / 16., 1.); }`, { t: V(null), d: V(null), px: V(new THREE.Vector2()) });
     this.pSm = new Przebieg(`${tk} uniform sampler2D t; uniform highp sampler2D gl; uniform vec2 sl; uniform float moc; ${SZUM} void main(){ vec2 k = (sl - u) / 40. * .85; vec2 p = u + k * los2(gl_FragCoord.xy); vec3 s = vec3(0.); float w = 1.; for (int i = 0; i < 40; i++) { if (texture2D(gl, p).r > .99995) s += min(texture2D(t, p).rgb, vec3(3.)) * w; p += k; w *= .965; } gl_FragColor = vec4(s / 40. * moc, 1.); }`, { t: V(this.sc.texture), gl: V(this.sc.depthTexture), sl: V(new THREE.Vector2()), moc: V(0) });
-    this.pKon = new Przebieg(`${tk} uniform sampler2D t, ao, bl, sm; uniform highp sampler2D gl; uniform vec2 px; uniform float czas, eksp, bol, szal, noc; uniform vec3 kSm; ${SZUM}
+    this.pKon = new Przebieg(`${tk} uniform sampler2D t, ao, bl, sm; uniform highp sampler2D gl; uniform vec2 px; uniform float czas, eksp, bol, szal, noc; uniform vec3 kSm; uniform vec4 fala; ${SZUM}
       vec3 aces(vec3 v){ v = mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777) * v; vec3 a = v * (v + .0245786) - .000090537, b = v * (.983729 * v + .432951) + .238081; return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602) * (a / b), 0., 1.); }
-      void main(){ vec2 r = u - .5; float r2 = dot(r, r); vec2 ab = r * r2 * (.0016 + bol * .012);
-        vec3 c = vec3(texture2D(t, u + ab).r, texture2D(t, u).g, texture2D(t, u - ab).b);
-        vec3 s = (texture2D(t, u + vec2(px.x, 0.)).rgb + texture2D(t, u - vec2(px.x, 0.)).rgb + texture2D(t, u + vec2(0., px.y)).rgb + texture2D(t, u - vec2(0., px.y)).rgb) * .25; c = max(vec3(0.), c + clamp(c - s, -.2, .2) * .22);
+      void main(){ vec2 r = u - .5; float r2 = dot(r, r); vec2 ab = r * r2 * (.0016 + bol * .012), w = u;
+        if (fala.w > 0.) { vec2 d = (u - fala.xy) * vec2(px.y / px.x, 1.); float l = length(d) + 1e-4, s = (l - fala.z) / .07; w -= d / l * fala.w * s * exp(-s * s); ab += (w - u) * .25; }
+        vec3 c = vec3(texture2D(t, w + ab).r, texture2D(t, w).g, texture2D(t, w - ab).b);
+        vec3 s = (texture2D(t, w + vec2(px.x, 0.)).rgb + texture2D(t, w - vec2(px.x, 0.)).rgb + texture2D(t, w + vec2(0., px.y)).rgb + texture2D(t, w - vec2(0., px.y)).rgb) * .25; c = max(vec3(0.), c + clamp(c - s, -.2, .2) * .22);
         float j = dot(c, vec3(.3,.6,.1)), a = texture2D(ao, u).r; c *= mix(vec3(a), vec3(1.), smoothstep(1.2, 4., j)) * mix(vec3(1.), vec3(1.06, 1., .94), 1. - a);
         c += texture2D(bl, u).rgb * .055 + texture2D(sm, u).rgb * kSm;
         c = aces(c * eksp * 1.55); float l = dot(c, vec3(.2126,.7152,.0722));
         c = mix(vec3(l), c, 1.12 - bol * .3); c = mix(c * vec3(.96,.99,1.05), c * vec3(1.02,1.,.97), smoothstep(.1, .7, l)); c = mix(c, c * c * (3. - 2. * c), .28);
         c = mix(c, vec3(l) * vec3(1.35,.5,.34) + c * .25, szal * smoothstep(.02, .5, r2) * .85); c *= 1. - smoothstep(.12, .75, r2) * .72;
         c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1./2.4)) - .055, step(.0031308, c)); c += (los2(gl_FragCoord.xy + fract(czas) * 317.) - .5) * (.02 + noc * .012); gl_FragColor = vec4(c, 1.); }`,
-      { t: V(this.sc.texture), gl: V(this.sc.depthTexture), ao: V(null), bl: V(null), sm: V(this.sm.texture), px: V(new THREE.Vector2()), czas: V(0), eksp: V(1), bol: V(0), szal: V(0), noc: V(0), kSm: V(new THREE.Color()) });
+      { t: V(this.sc.texture), gl: V(this.sc.depthTexture), ao: V(null), bl: V(null), sm: V(this.sm.texture), px: V(new THREE.Vector2()), czas: V(0), eksp: V(1), bol: V(0), szal: V(0), noc: V(0), kSm: V(new THREE.Color()), fala: V(new THREE.Vector4()) });
   }
   probki(n) { if (this.sc.samples === n) return; this.sc.samples = n; this.sc.dispose(); }
+  // Powietrze ugina się na brzegu rosnącego kręgu: wybuch, grom, parowanie.
+  uderz(x, y, z, moc, zasieg) { this.fal = { p: new THREE.Vector3(x, y, z), t: 0, moc, zasieg }; }
+  krokFali(dt, kamera) { const f = this.fal, v = this.pKon.u.fala.value; v.w = 0; if (!f || (f.t += dt * 2.4) >= 1) { this.fal = null; return; } const d = kamera.position.distanceTo(f.p); TMP.copy(f.p).project(kamera); if (TMP.z < 1) v.set(TMP.x * 0.5 + 0.5, TMP.y * 0.5 + 0.5, (f.zasieg * (1 - (1 - f.t) ** 2)) / max1(d), (f.moc * (1 - f.t) ** 1.5) / max1(d * 0.25)); }
   rozmiar(w, h) {
     this.w = w; this.h = h; const q = (x) => Math.max(1, Math.floor(x)); this.sc.setSize(w, h); for (const a of this.ao) a.setSize(q(w / 2), q(h / 2)); this.bl.forEach((b, i) => b.setSize(q(w / 2 ** (i + 1)), q(h / 2 ** (i + 1)))); this.bg.forEach((b, i) => b.setSize(q(w / 2 ** (i + 1)), q(h / 2 ** (i + 1)))); this.sm.setSize(q(w / 3), q(h / 3)); this.pKon.u.px.value.set(1 / w, 1 / h);
   }
@@ -170,4 +175,4 @@ export class Obraz {
     k.ao.value = this.ao[0].texture; k.bl.value = z.texture; k.czas.value = czas; k.eksp.value = niebo.stan.eksp; k.bol.value = bol; k.szal.value = szal; k.noc.value = niebo.stan.gwiazdy; k.kSm.value.copy(niebo.stan.kolor).multiplyScalar(0.55); this.pKon.rysuj(r, null);
   }
 }
-const TMP = new THREE.Vector3(), TMP2 = new THREE.Vector3(), TMP3 = new THREE.Vector3();
+const max1 = (x) => Math.max(1, x), TMP = new THREE.Vector3(), TMP2 = new THREE.Vector3(), TMP3 = new THREE.Vector3();

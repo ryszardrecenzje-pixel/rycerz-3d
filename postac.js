@@ -1,10 +1,10 @@
 // Realistyczne postacie: bryły o ludzkich proporcjach, płyty pancerza na sprężynach, tkaniny liczone fizycznie,
 // krew na materiałach i odcinane części ciała.
 import * as THREE from 'three';
-import { modelBroni } from './bronie.js';
+import { modelBroni, napnijLuk } from './bronie.js';
 import { MOKRO } from './grafika.js';
 import { gdySkan } from './skany.js';
-import { poza, stawiajStopy, podskok, krokRagdolla } from './ruch.js';
+import { poza, stawiajStopy, podskok, krokRagdolla, podloga, prowadzLuk } from './ruch.js';
 const { PI, sin, cos, min, max, abs, floor, exp, sqrt } = Math;
 const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(777);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -227,7 +227,7 @@ class Tkanina {
     for (let it = 0; it < 5; it++) {
       for (let i = 0; i <= nx; i++) p[i].copy(this.lok[i]).applyMatrix4(this.kotwica.matrixWorld);
       for (const [a, b, d] of this.wiezy) { const A = p[a], B = p[b], dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, l = sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, m = (l - d) / l, wa = a <= nx ? 0 : b <= nx ? 1 : 0.5, wb = b <= nx ? 0 : 1 - wa; A.x += dx * m * wa; A.y += dy * m * wa; A.z += dz * m * wa; B.x -= dx * m * wb; B.y -= dy * m * wb; B.z -= dz * m * wb; }
-      for (let i = nx + 1; i < this.n; i++) { const q = p[i]; for (const k of kule) { const dx = q.x - k.x, dy = q.y - k.y, dz = q.z - k.z, l2 = dx * dx + dy * dy + dz * dz; if (l2 < k.r * k.r && l2 > 1e-8) { const m = k.r / sqrt(l2); q.set(k.x + dx * m, k.y + dy * m, k.z + dz * m); } } if (q.y < 0.02) q.y = 0.02; }
+      for (let i = nx + 1; i < this.n; i++) { const q = p[i]; for (const k of kule) { const dx = q.x - k.x, dy = q.y - k.y, dz = q.z - k.z, l2 = dx * dx + dy * dy + dz * dz; if (l2 < k.r * k.r && l2 > 1e-8) { const m = k.r / sqrt(l2); q.set(k.x + dx * m, k.y + dy * m, k.z + dz * m); } } const dno = 0.02 + (q.y < 0.02 ? podloga(q) : 0); if (q.y < dno) q.y = dno; }
     }
     // Tkanina nie przechodzi na drugą stronę ciała ani nie zostaje na głowie po przewrocie.
     const M = this.kotwica.matrixWorld, I = OD.copy(M).invert(), y0 = this.lok[0].y, z0 = this.lok[0].z, zn = z0 < 0 ? -1 : 1;
@@ -279,7 +279,7 @@ const lerp = (a, b, t) => a + (b - a) * t, gladko = (t) => { t = max(0, min(1, t
 // a: { v, wstecz, rodzaj: null|'cios'|'rzut'|'luk'|'unik'|'ogluszony'|'trup', t: 0..1 przed trafieniem, 1..2 po, seria }
 export function animuj(p, a, dt) {
   if (dt <= 0) return;
-  p.czas += dt; if (p.rag) { p.chod = 0; krokRagdolla(p, dt); if (p.rag.t < 7) pancerz(p, dt, p.tulow.rotation.y); return; }
+  p.czas += dt; p.wLuku = a.rodzaj === 'luk'; if (p.rag) { p.chod = 0; krokRagdolla(p, dt); if (p.rag.t < 7) pancerz(p, dt, p.tulow.rotation.y); return; }
   p.chod = lerp(p.chod, min(1, a.v / 4), min(1, dt * 10));
   const s = sin(p.faza), k = p.chod, odd = sin(p.czas * 1.9), wst = a.wstecz ? -1 : 1, bez = !p.typ;
   const c = { tx: 0.07 * k * wst + 0.03, ty: s * 0.13 * k, tz: cos(p.faza) * 0.025 * k, rPx: -0.32 + s * 0.42 * k + odd * 0.02, rPz: -0.16, rPy: 0, rLy: 0.1, lP: -0.95 + abs(s) * -0.15 * k, rLx: p.typ === 'luk' ? -0.5 : -0.42 - s * 0.3 * k + odd * 0.015, rLz: 0.17, lL: p.typ === 'luk' ? -0.5 : -1.2, dP: 0.25, gx: -0.02 };
@@ -294,23 +294,26 @@ export function animuj(p, a, dt) {
   if (a.rodzaj === 'blok') { c.rLx = -0.95; c.rLy = -0.72; c.rLz = 0.05; c.lL = -1.15; c.tx = 0.16; c.ty = -0.12; c.rPx = 0.1; c.lP = -1.5; c.gx = 0.02; if (!p.tarcza) { c.rPx = -1.25; c.rPy = 0.5; c.lP = -1.1; c.dP = 0.4; } }
   if (a.rodzaj === 'kop') { const q = gladko(a.t) * (1 - po); c.tx = -0.3 * q; c.rPz = -0.5; c.rLz = 0.4; }
   if (a.rodzaj === 'rzut' && !anim) { const r = gladko((a.t - 0.4) / 0.6); c.rPx = lerp(lerp(lerp(c.rPx, -3.1, przed), -1.1, r), -0.35, po); c.lP = lerp(-1.6, -0.2, r); c.ty = lerp(-0.7, 0.65, r) * (1 - po); c.tx = 0.35 * r * (1 - po); }
-  if (a.rodzaj === 'luk') { const q = a.pochyl ?? 0; c.rLx = -PI / 2 - q; c.lL = -0.03; c.rLy = -0.15; c.ty = -0.35; c.rPx = -1.5 - q; c.rPy = 0.65 - a.t * 0.45; c.lP = -0.7 - a.t * 1.6; }
+  if (a.rodzaj === 'luk') { const q = a.pochyl ?? 0; c.rLx = -PI / 2 - q; c.ty = -1.1 - 0.3 * gladko(a.t); c.tx = -0.03; c.gy = 1.02 + 0.25 * gladko(a.t); c.gx = -q; c.rPx = -1.2; c.lP = -1.6; } // ręce prowadzi dalej prowadzLuk
   if (a.rodzaj === 'ogluszony') { c.tx = -0.38; c.tz = 0.15; c.rPx = 0.4; c.rLx = 0.3; c.rPz = -0.7; c.rLz = 0.7; c.gx = -0.35; }
   if (a.rodzaj === 'lezy') { c.tx = -0.1; c.rPx = -0.4; c.rPz = -1.2; c.rLx = -0.2; c.rLz = 1.1; c.lP = -0.6; c.lL = -0.5; c.gx = 0.25; }
   if (a.rodzaj === 'trup') { c.tx = -0.12; c.tz = 0.12; c.rPx = -0.25; c.rPz = -1.15; c.rLx = 0.1; c.rLz = 0.95; c.lP = -0.5; c.lL = -0.35; c.gx = -0.3; c.dP = 0; }
+  if (a.rodzaj === 'spada') { c.tx = 0.1; c.rPx = -2.1 + sin(p.czas * 17) * 0.5; c.rLx = -2.1 - sin(p.czas * 19) * 0.5; c.rPz = -0.7; c.rLz = 0.7; c.rLy = 0; c.lP = c.lL = -0.5; c.gx = 0.3; }
+  if (a.rodzaj === 'kleczy') { c.tx = 0.55; c.rPx = -0.7; c.rLx = -0.9; c.rLy = 0; c.lP = -0.5; c.lL = -0.6; c.gx = 0.3; }
+  if (a.rodzaj === 'wspina') { const q = sin(a.t * 15); c.tx = 0.12 + 0.35 * gladko((a.t - 0.65) / 0.3); c.rPx = -2.6 + q * 0.4; c.rLx = -2.6 - q * 0.4; c.rLy = 0; c.rPz = -0.2; c.rLz = 0.2; c.lP = -0.7 - q * 0.5; c.lL = -0.7 + q * 0.5; c.gx = -0.5; }
   if (a.rodzaj === 'skok') { c.tx = 0.18; c.rPz = -0.55; c.rLz = 0.5; c.rPx = -0.7; }
   if (poziom && a.rodzaj !== 'rzut' && anim !== 'prawo' && anim !== 'mlyn' && anim !== 'gora' && anim !== 'zeskok' && anim !== 'podrzut') c.dP = -(c.rPx + c.lP) - c.tx - 0.12;
   // W biegu tułów lekko w przód, ramiona pracują mocniej, a biodra skręcają w stronę ruchu.
   const bieg = p.bieg ?? 0; if (bieg && !a.rodzaj) { c.tx += 0.05 * bieg * wst; c.rPx += s * 0.22 * bieg; c.lP -= 0.3 * bieg; if (!p.tarcza) c.rLx -= s * 0.25 * bieg; }
   let skr = Math.atan2(p.sx ?? 0, p.sz ?? 0) - p.grupa.rotation.y; skr = Math.atan2(sin(skr), cos(skr)); if (abs(skr) > 1.75) skr -= Math.sign(skr) * PI;
-  p.biodra = lerp(p.biodra ?? 0, max(-1, min(1, skr)) * 0.75 * bieg, min(1, dt * 9)); c.ty -= p.biodra;
+  p.biodra = lerp(p.biodra ?? 0, p.wLuku ? -0.55 : max(-1, min(1, skr)) * 0.75 * bieg, min(1, dt * 9)); c.ty -= p.biodra;
   p.teraz = { ...c };
   // Trafienie wygina tułów zgodnie z kierunkiem ciosu, sprężyna go prostuje.
   const re = (p.reakcja ??= { x: 0, z: 0, vx: 0, vz: 0 }); if (p.pchniecie) { const r = p.pchniecie.kat - p.grupa.rotation.y; re.vx += cos(r) * p.pchniecie.moc; re.vz -= sin(r) * p.pchniecie.moc; p.pchniecie = null; }
   for (const o of ['x', 'z']) { re['v' + o] += (-160 * re[o] - 15 * re['v' + o]) * dt; re[o] = max(-0.7, min(0.7, re[o] + re['v' + o] * dt)); }
   c.tx += re.x; c.tz += re.z; c.gx -= re.x * 0.7;
   const w = min(1, dt * (anim ? 60 : a.rodzaj ? 24 : 12)), u = (o, os, v) => { o.rotation[os] = lerp(o.rotation[os], v, w); }, tyPrzed = p.tulow.rotation.y;
-  u(p.tulow, 'x', c.tx + odd * 0.012); u(p.tulow, 'y', c.ty); u(p.tulow, 'z', c.tz); u(p.ramieP, 'x', c.rPx); u(p.ramieP, 'z', c.rPz); u(p.ramieP, 'y', c.rPy); u(p.lokiecP, 'x', c.lP); u(p.ramieL, 'x', c.rLx); u(p.ramieL, 'z', c.rLz); u(p.ramieL, 'y', c.rLy); u(p.lokiecL, 'x', c.lL); p.dlonP.rotation.y = p.dlonP.rotation.z = 0; u(p.dlonP, 'x', c.dP); u(p.glowa, 'y', -c.ty * 0.75); u(p.glowa, 'x', c.gx - c.tx * 0.5);
+  u(p.tulow, 'x', c.tx + odd * 0.012); u(p.tulow, 'y', c.ty); u(p.tulow, 'z', c.tz); u(p.ramieP, 'x', c.rPx); u(p.ramieP, 'z', c.rPz); u(p.ramieP, 'y', c.rPy); u(p.lokiecP, 'x', c.lP); u(p.ramieL, 'x', c.rLx); u(p.ramieL, 'z', c.rLz); u(p.ramieL, 'y', c.rLy); u(p.lokiecL, 'x', c.lL); p.dlonP.rotation.y = p.dlonP.rotation.z = 0; u(p.dlonP, 'x', c.dP); u(p.glowa, 'y', c.gy ?? -c.ty * 0.75); u(p.glowa, 'x', c.gx - c.tx * 0.5);
   // Przy rzucie dłoń trzyma włócznię poziomo nad barkiem i cały czas celuje grotem przed siebie.
   if (anim === 'oszczep' && p.bron) {
     p.lokiecP.updateWorldMatrix(true, false); p.lokiecP.getWorldQuaternion(QS).invert(); E0.set(-0.12, p.grupa.rotation.y, 0, 'YXZ'); QS.multiply(Q0.setFromEuler(E0)); E0.order = 'XYZ'; p.dlonP.quaternion.slerp(QS, gladko(a.t / 0.35)); Q0.identity();
@@ -320,10 +323,10 @@ export function animuj(p, a, dt) {
   const mlyn = anim === 'mlyn', obr = mlyn ? gladko((a.t - 0.5) / (a.obrotow > 1 ? 1.25 : 0.95)) * PI * 2 * (a.obrotow ?? 1) : 0, cel = 0.95 - 0.06 * k * (1 - bieg) - 0.017 * bieg - (a.rodzaj === 'blok' ? 0.08 : 0) - (anim ? 0.065 + max(0, c.tx) * 0.1 : 0) - (p.obnizenie ?? 0) + odd * 0.003;
   p.wysBioder = lerp(p.wysBioder ?? cel, cel, min(1, dt * 16)); p.cialo.rotation.set(0, obr + p.biodra, 0); p.cialo.position.set(0, p.wysBioder + podskok(p), 0);
   if (a.rodzaj === 'unik') { p.cialo.rotation.x = a.t * PI * 2; p.cialo.position.y = p.wysBioder = 0.58; p.nogaP.rotation.set(-1.7, 0, 0); p.nogaL.rotation.set(-1.7, 0, 0); p.kolanoP.rotation.x = p.kolanoL.rotation.x = 1.9; p.stopy = null; p.slady = []; }
-  else if (p.grupa.position.y > 0.05 || a.rodzaj === 'lezy') { const lz = a.rodzaj === 'lezy'; for (const [n, q] of [['P', 0], ['L', 1]]) { const N = p['noga' + n].rotation; N.x = lerp(N.x, lz ? -0.35 - q * 0.3 : -0.55 - q * 0.45, min(1, dt * 9)); N.z = lerp(N.z, q ? 0.12 : -0.12, min(1, dt * 9)); p['kolano' + n].rotation.x = lerp(p['kolano' + n].rotation.x, 0.9 + q * 0.25, min(1, dt * 9)); p['stopa' + n].rotation.x = 0.35; } p.stopy = null; p.slady = []; }
+  else if (p.grupa.position.y > 0.05 || a.rodzaj === 'lezy' || a.rodzaj === 'spada' || a.rodzaj === 'wspina') { const lz = a.rodzaj === 'lezy'; for (const [n, q] of [['P', 0], ['L', 1]]) { const N = p['noga' + n].rotation; N.x = lerp(N.x, lz ? -0.35 - q * 0.3 : -0.55 - q * 0.45 - (a.rodzaj === 'wspina' ? sin(a.t * 15 + q * PI) * 0.45 : 0), min(1, dt * 9)); N.z = lerp(N.z, q ? 0.12 : -0.12, min(1, dt * 9)); p['kolano' + n].rotation.x = lerp(p['kolano' + n].rotation.x, 0.9 + q * 0.25, min(1, dt * 9)); p['stopa' + n].rotation.x = 0.35; } p.stopy = null; p.slady = []; }
   else stawiajStopy(p, a, dt);
   if (a.rodzaj === 'kop') { const q = gladko(a.t / 0.6) * (1 - po), v = gladko((a.t - 0.45) / 0.5); p.nogaP.rotation.x = -1.45 * q; p.kolanoP.rotation.x = lerp(1.5, 0.1, v) * q; p.stopaP.rotation.x = -0.3; }
-  if (p.typ === 'luk' && p.bron) { const n = a.rodzaj === 'luk' ? a.t : 0, z = -0.13 - n * 0.42, g = p.bron.userData; g.cieciwa.geometry.attributes.position.setZ(1, z); g.cieciwa.geometry.attributes.position.needsUpdate = true; g.strzala.visible = n > 0; g.strzala.position.z = z + 0.12; }
+  if (p.typ === 'luk' && p.bron) prowadzLuk(p, a, dt, napnijLuk);
   pancerz(p, dt, tyPrzed);
 }
 function pancerz(p, dt, tyPrzed) {

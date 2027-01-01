@@ -88,14 +88,25 @@ function wzorBroni(typ) {
   }
   if (typ === 'luk') {
     const kr = new THREE.CatmullRomCurve3([[0, 0.68, -0.13], [0, 0.6, -0.12], [0, 0.32, 0.03], [0, 0, 0.06], [0, -0.32, 0.03], [0, -0.6, -0.12], [0, -0.68, -0.13]].map((p) => new THREE.Vector3(...p)));
-    dodaj(g, new THREE.TubeGeometry(kr, 28, 0.017, 7), DREWNO); dodaj(g, walec(0.025, 0.025, 0.14), SKORA, 0, 0, 0.055);
-    g.userData.cieciwa = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.66, -0.13), new THREE.Vector3(0, 0, -0.13), new THREE.Vector3(0, -0.66, -0.13)]), new THREE.LineBasicMaterial({ color: '#eee3c8' })); g.add(g.userData.cieciwa);
-    g.userData.strzala = modelBroni('strzala'); g.userData.strzala.visible = false; g.add(g.userData.strzala);
+    // Ramiona cieńsze ku końcom; drugi kształt to łuk w pełni napięty.
+    const ram = new THREE.TubeGeometry(kr, 40, 0.019, 9), a = ram.attributes.position, sr = new THREE.Vector3(); for (let i = 0; i < a.count; i++) { kr.getPointAt(Math.floor(i / 10) / 40, sr); const q = 1.15 - 0.55 * Math.abs(sr.y) / 0.68; a.setXYZ(i, a.getX(i) * q * 1.25, sr.y + (a.getY(i) - sr.y) * q, sr.z + (a.getZ(i) - sr.z) * q); } ram.computeVertexNormals();
+    const gi = a.clone(); for (let i = 0; i < gi.count; i++) { const [y, z] = ugnij(gi.getY(i), gi.getZ(i), 1); gi.setY(i, y); gi.setZ(i, z); } ram.morphAttributes.position = [gi];
+    const u = g.userData; u.ramiona = dodaj(g, ram, DREWNO); dodaj(g, walec(0.027, 0.027, 0.15), SKORA, 0, 0, 0.055); for (const y of [-0.085, 0.085]) dodaj(g, new THREE.TorusGeometry(0.026, 0.005, 6, 14), ZLOTO, 0, y, 0.05, PI / 2);
+    u.cieciwa = [1, -1].map(() => dodaj(g, walec(0.0028, 0.0028, 1, 5), LEN)); u.strzala = modelBroni('strzala'); g.add(u.strzala); napnijLuk(g, 0, null);
   }
   if (typ === 'strzala') { dodaj(g, walec(0.008, 0.008, 0.78, 6), DREWNO, 0, 0, 0.26, PI / 2); dodaj(g, new THREE.ConeGeometry(0.02, 0.07, 6), STAL, 0, 0, 0.68, PI / 2); for (const r of [0, 2.09, 4.19]) dodaj(g, pudlo(0.003, 0.05, 0.12), PIORA, sin(r) * 0.025, cos(r) * 0.025, -0.07, 0, 0, -r); }
   if (typ === 'strzaly') for (let i = 0; i < 5; i++) { const a = modelBroni('strzala'); a.position.set((i - 2) * 0.05, 0, (i % 2) * 0.05); a.rotation.y = (i - 2) * 0.06; g.add(a); }
   if (typ === 'mikstura') { dodaj(g, tok([[0, 0], [0.11, 0.01], [0.13, 0.09], [0.09, 0.18], [0.035, 0.22], [0.035, 0.3], [0.045, 0.31]]), st({ color: '#d61f2c', emissive: '#7a0a10', roughness: 0.12, metalness: 0.1 })); dodaj(g, walec(0.03, 0.03, 0.06), DREWNO, 0, 0.33); }
   return g;
 }
+// Ugięcie ramion łuku: 0 w spoczynku, 1 przy pełnym naciągu.
+const ugnij = (y, z, n) => { const q = (Math.abs(y) / 0.68) ** 1.7 * n; return [y * (1 - 0.13 * q), z - 0.17 * q]; };
+// nok: miejsce końca strzały (bez niej null); wolna: 1, gdy strzała jest jeszcze w dłoni, a nie na cięciwie.
+export function napnijLuk(g, n, nok, wolna = 0) {
+  const u = g.userData, [ky, kz] = ugnij(0.665, -0.13, n), sz = nok && !wolna ? nok.z : -0.13 - 0.58 * n, dz = sz - kz, l = Math.hypot(ky, dz); u.ramiona.morphTargetInfluences[0] = n;
+  u.cieciwa.forEach((c, i) => { const s = i ? -1 : 1; c.position.set(0, (s * ky) / 2, (kz + sz) / 2); c.scale.y = l; c.rotation.x = Math.atan2(-s * dz, ky); });
+  u.strzala.visible = !!nok; if (nok) { u.strzala.position.set(nok.x + 0.012 * (1 - wolna), nok.y, nok.z + 0.12 * (1 - wolna)); u.strzala.rotation.set(-1.1 * wolna, 0, 0); }
+}
+const LEN = st({ color: '#e9dec2', roughness: 0.9 });
 const PIORA = st({ color: '#e8e2d2', roughness: 0.9 });
 
