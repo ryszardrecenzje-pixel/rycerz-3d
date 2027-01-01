@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { modelBroni } from './bronie.js';
 import { MOKRO } from './grafika.js';
 import { gdySkan } from './skany.js';
-import { poza, stawiajStopy, krokRagdolla } from './ruch.js';
+import { poza, stawiajStopy, podskok, krokRagdolla } from './ruch.js';
 const { PI, sin, cos, min, max, abs, floor, exp, sqrt } = Math;
 const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(777);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -299,6 +299,10 @@ export function animuj(p, a, dt) {
   if (a.rodzaj === 'trup') { c.tx = -0.12; c.tz = 0.12; c.rPx = -0.25; c.rPz = -1.15; c.rLx = 0.1; c.rLz = 0.95; c.lP = -0.5; c.lL = -0.35; c.gx = -0.3; c.dP = 0; }
   if (a.rodzaj === 'skok') { c.tx = 0.18; c.rPz = -0.55; c.rLz = 0.5; c.rPx = -0.7; }
   if (poziom && a.rodzaj !== 'rzut' && anim !== 'prawo' && anim !== 'mlyn' && anim !== 'gora' && anim !== 'zeskok' && anim !== 'podrzut') c.dP = -(c.rPx + c.lP) - c.tx - 0.12;
+  // W biegu tułów lekko w przód, ramiona pracują mocniej, a biodra skręcają w stronę ruchu.
+  const bieg = p.bieg ?? 0; if (bieg && !a.rodzaj) { c.tx += 0.05 * bieg * wst; c.rPx += s * 0.22 * bieg; c.lP -= 0.3 * bieg; if (!p.tarcza) c.rLx -= s * 0.25 * bieg; }
+  let skr = Math.atan2(p.sx ?? 0, p.sz ?? 0) - p.grupa.rotation.y; skr = Math.atan2(sin(skr), cos(skr)); if (abs(skr) > 1.75) skr -= Math.sign(skr) * PI;
+  p.biodra = lerp(p.biodra ?? 0, max(-1, min(1, skr)) * 0.75 * bieg, min(1, dt * 9)); c.ty -= p.biodra;
   p.teraz = { ...c };
   // Trafienie wygina tułów zgodnie z kierunkiem ciosu, sprężyna go prostuje.
   const re = (p.reakcja ??= { x: 0, z: 0, vx: 0, vz: 0 }); if (p.pchniecie) { const r = p.pchniecie.kat - p.grupa.rotation.y; re.vx += cos(r) * p.pchniecie.moc; re.vz -= sin(r) * p.pchniecie.moc; p.pchniecie = null; }
@@ -312,9 +316,9 @@ export function animuj(p, a, dt) {
     p.bron.position.z = -0.35 * gladko(a.t / 0.4); // chwyt bliżej środka ciężkości
   }
   // Obrót całym ciałem w ciosie wirowym i miękkie kolana w walce.
-  const mlyn = anim === 'mlyn', obr = mlyn ? gladko((a.t - 0.5) / (a.obrotow > 1 ? 1.25 : 0.95)) * PI * 2 * (a.obrotow ?? 1) : 0, cel = 0.915 - 0.045 * k - (a.rodzaj === 'blok' ? 0.05 : 0) - (anim ? 0.035 + max(0, c.tx) * 0.1 : 0) - (p.obnizenie ?? 0) + odd * 0.003;
-  p.cialo.rotation.set(0, obr, 0); p.cialo.position.set(0, lerp(p.cialo.position.y, cel, min(1, dt * 16)), 0);
-  if (a.rodzaj === 'unik') { p.cialo.rotation.x = a.t * PI * 2; p.cialo.position.y = 0.58; p.nogaP.rotation.set(-1.7, 0, 0); p.nogaL.rotation.set(-1.7, 0, 0); p.kolanoP.rotation.x = p.kolanoL.rotation.x = 1.9; p.stopy = null; p.slady = []; }
+  const mlyn = anim === 'mlyn', obr = mlyn ? gladko((a.t - 0.5) / (a.obrotow > 1 ? 1.25 : 0.95)) * PI * 2 * (a.obrotow ?? 1) : 0, cel = 0.95 - 0.06 * k * (1 - bieg) - 0.017 * bieg - (a.rodzaj === 'blok' ? 0.08 : 0) - (anim ? 0.065 + max(0, c.tx) * 0.1 : 0) - (p.obnizenie ?? 0) + odd * 0.003;
+  p.wysBioder = lerp(p.wysBioder ?? cel, cel, min(1, dt * 16)); p.cialo.rotation.set(0, obr + p.biodra, 0); p.cialo.position.set(0, p.wysBioder + podskok(p), 0);
+  if (a.rodzaj === 'unik') { p.cialo.rotation.x = a.t * PI * 2; p.cialo.position.y = p.wysBioder = 0.58; p.nogaP.rotation.set(-1.7, 0, 0); p.nogaL.rotation.set(-1.7, 0, 0); p.kolanoP.rotation.x = p.kolanoL.rotation.x = 1.9; p.stopy = null; p.slady = []; }
   else if (p.grupa.position.y > 0.05 || a.rodzaj === 'lezy') { const lz = a.rodzaj === 'lezy'; for (const [n, q] of [['P', 0], ['L', 1]]) { const N = p['noga' + n].rotation; N.x = lerp(N.x, lz ? -0.35 - q * 0.3 : -0.55 - q * 0.45, min(1, dt * 9)); N.z = lerp(N.z, q ? 0.12 : -0.12, min(1, dt * 9)); p['kolano' + n].rotation.x = lerp(p['kolano' + n].rotation.x, 0.9 + q * 0.25, min(1, dt * 9)); p['stopa' + n].rotation.x = 0.35; } p.stopy = null; p.slady = []; }
   else stawiajStopy(p, a, dt);
   if (a.rodzaj === 'kop') { const q = gladko(a.t / 0.6) * (1 - po), v = gladko((a.t - 0.45) / 0.5); p.nogaP.rotation.x = -1.45 * q; p.kolanoP.rotation.x = lerp(1.5, 0.1, v) * q; p.stopaP.rotation.x = -0.3; }
@@ -324,7 +328,8 @@ export function animuj(p, a, dt) {
 function pancerz(p, dt, tyPrzed) {
   const k = p.chod;
   // Sprężyny pancerza: płyty spóźniają się za ciałem, podskakują przy krokach i dzwonią po ciosach.
-  const G = p.grupa, vx = (G.position.x - p.poz.x) / dt, vz = (G.position.z - p.poz.z) / dt; p.poz.copy(G.position); const ax = max(-60, min(60, (vx - p.vx) / dt)), az = max(-60, min(60, (vz - p.vz) / dt)); p.vx = vx; p.vz = vz;
+  const G = p.grupa, vx = (G.position.x - p.poz.x) / dt, vz = (G.position.z - p.poz.z) / dt; p.poz.copy(G.position); const ax = max(-60, min(60, (vx - p.vx) / dt)), az = max(-60, min(60, (vz - p.vz) / dt)); p.vx = vx; p.vz = vz; const wg = min(1, dt * 14); p.sx = lerp(p.sx ?? 0, vx, wg); p.sz = lerp(p.sz ?? 0, vz, wg); // wygładzone: fizyka i obraz mają różne klatki
+ 
   const kk = G.rotation.y, przod = ax * sin(kk) + az * cos(kk), bok = ax * cos(kk) - az * sin(kk), krokA = cos(p.faza * 2) * 26 * k, skret = max(-40, min(40, (p.tulow.rotation.y - tyPrzed) / dt)) * 3, uderzenie = p.szarpniecie ?? 0; p.szarpniecie = 0;
   for (const q of p.sprezyny) {
     const n = max(1, Math.ceil(dt * 90)), h = dt / n, F = q.sila * ((q.os === 'x' ? przod * 0.35 + skret * 0.3 : bok * 0.3 + skret * 0.4) + krokA * 0.55); q.v += uderzenie * q.sila; for (let i = 0; i < n; i++) { q.v += (-q.k * q.a - q.c * q.v + F) * h; q.a += q.v * h; } q.a = max(-0.32, min(0.32, q.a));
