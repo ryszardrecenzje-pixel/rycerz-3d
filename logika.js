@@ -1,5 +1,5 @@
 // Zasady gry bez grafiki. Kąt 0 patrzy w stronę +z, kierunek = (sin kąt, cos kąt).
-import { ARENA, FILARY, BRAMY, RYCERZ, CEL_FALI, BRONIE, RZUT, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, SZARZA, SKOK, GARDA, CIECIE, ASYSTA, FALA, LUPY, BLOK, FIZYKA, RUCHY, COMBO, CIAG, KOPNIAK, SZAL, SERIA, BECZKI, DARY, skladFali, bossFali } from './dane.js';
+import { ARENA, FILARY, BRAMY, RYCERZ, CEL_FALI, BRONIE, RZUT, OSZCZEP, GRAWITACJA_STRZALY, GLOWA, WROGOWIE, SZARZA, SKOK, GARDA, CIECIE, ASYSTA, FALA, LUPY, BLOK, FIZYKA, RUCHY, COMBO, CIAG, KOPNIAK, SZAL, SERIA, BECZKI, DARY, skladFali, bossFali } from './dane.js';
 
 const { sin, cos, atan2, min, max, sqrt, abs, PI } = Math;
 const odl = (a, b) => sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
@@ -187,7 +187,7 @@ function krokGracza(s, dt, we) {
   g.blok = 0;
   const tempo = g.mod.tempo * (g.szalCzas > 0 ? SZAL.tempo : 1);
   if (we.kop && g.kondycja > 0 && g.y <= 0) { const { id, r } = nastepny(g, 'O', typ); zmecz(g, KOPNIAK.koszt); g.naciag = 0; g.seria++; g.akcja = { rodzaj: 'kop', ruch: id, anim: 'kop', nr: g.seria, t: 0, zamach: KOPNIAK.zamach, czas: KOPNIAK.czas, koniec: KOPNIAK.czas * 1.3, wykrok: 0.4 }; s.zdarzenia.push({ typ: 'zamach', bron: 'kop', nazwa: r?.nazwa }); return; }
-  if (we.rzut && b.rzut && g.y <= 0) { g.naciag = 0; g.akcja = { rodzaj: 'rzut', t: 0, zamach: RZUT.zamach, czas: RZUT.czas }; return; }
+  if (we.rzut && b.rzut && g.y <= 0) { g.naciag = 0; const R = typ === 'wlocznia' ? OSZCZEP : RZUT; g.akcja = { rodzaj: 'rzut', anim: typ === 'wlocznia' ? 'oszczep' : null, nr: s.id++, t: 0, zamach: R.zamach, czas: R.czas, wykrok: R.wykrok }; return; }
   if (typ === 'luk') {
     if (we.atak && g.strzaly > 0) g.naciag = min(1, g.naciag + dt / b.naciag);
     else if (g.naciag > 0) {
@@ -257,10 +257,10 @@ function kopnij(s) {
   for (const q of s.beczki) if (odl(q, g) < KOPNIAK.zasieg + q.r && abs(roznica(katDo(g, q), g.kat)) < KOPNIAK.luk) podpal(q);
 }
 function rzuc(s, cel) {
-  const g = s.gracz, typ = bronGracza(g);
+  const g = s.gracz, typ = bronGracza(g), wl = typ === 'wlocznia', R = wl ? OSZCZEP : RZUT;
   g.bronie.splice(g.wybrana, 1);
   g.wybrana = max(0, min(g.wybrana, g.bronie.length - 1));
-  wystrzel(s, { typ, sila: BRONIE[typ].rzut * g.mod.pociski * mnoznik(s), moj: true }, cel, RZUT.predkosc, RZUT.grawitacja);
+  wystrzel(s, { typ, sila: BRONIE[typ].rzut * g.mod.pociski * mnoznik(s), moj: true, grot: wl ? OSZCZEP.grot : 0 }, cel, R.predkosc, R.grawitacja);
   s.zdarzenia.push({ typ: 'rzut' });
 }
 function wystrzel(s, p, cel, v, graw, skad = s.gracz) {
@@ -408,17 +408,22 @@ function krokPociskow(s, dt) {
   for (const p of s.pociski) for (let i = 0; i < 2 && !p.koniec; i++) {
     const h = dt / 2;
     p.x += p.vx * h; p.y += p.vy * h; p.z += p.vz * h; p.vy -= p.graw * h; p.t += h;
-    const kat = atan2(p.vx, p.vz), bron = p.typ !== 'strzala';
+    const kat = atan2(p.vx, p.vz), bron = p.typ !== 'strzala', v = sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz), w1 = p.grot ? { x: p.x + (p.vx / v) * p.grot, y: p.y + (p.vy / v) * p.grot, z: p.z + (p.vz / v) * p.grot } : p; // w1: miejsce, w którym jest ostrze
+    // Długa włócznia trafia grotem, ale z bliska nie może przeskoczyć wroga, stąd trzy punkty na drzewcu.
+    const punkty = p.grot ? [p, { x: (p.x + w1.x) / 2, y: (p.y + w1.y) / 2, z: (p.z + w1.z) / 2 }, w1] : [p];
     if (p.moj) {
-      const w = s.wrogowie.find((q) => q.hp > 0 && p.y > q.y && p.y < q.y + q.wys + 0.1 && odl(p, q) < q.r + (bron ? 0.3 : 0.12));
-      if (w) { const glowa = p.y - w.y > w.wys * 0.8; zranWroga(s, w, p.sila * (glowa ? GLOWA : 1), kat, bron ? 6 : 3, bron ? 0.8 : 0.35, glowa, p.typ); p.koniec = true; if (bron) poloz(s, p.typ, p.x, p.z, 1, 0, false, p.y); }
-      const q = !p.koniec && p.y < 1.1 && s.beczki.find((b) => odl(p, b) < b.r + 0.15); if (q) { podpal(q); p.koniec = true; if (bron) poloz(s, p.typ, p.x, p.z); }
+      const w = s.wrogowie.find((q) => q.hp > 0 && q.id !== p.przebity && punkty.some((c) => c.y > q.y && c.y < q.y + q.wys + 0.1 && odl(c, q) < q.r + (bron ? 0.3 : 0.12)));
+      if (w) { const glowa = w1.y - w.y > w.wys * 0.8; zranWroga(s, w, p.sila * (glowa ? GLOWA : 1), kat, bron ? 6 : 3, bron ? 0.8 : 0.35, glowa, p.typ);
+        if (p.grot && w.hp <= 0) { p.przebity = w.id; for (const k of ['vx', 'vy', 'vz']) p[k] *= OSZCZEP.przebija; p.sila *= 0.6; continue; } // przebija zabitego i leci dalej
+        p.koniec = true; if (bron) poloz(s, p.typ, p.x, p.z, 1, 0, false, p.y); }
+      const q = !p.koniec && s.beczki.find((b) => punkty.some((c) => c.y < 1.1 && odl(c, b) < b.r + 0.15)); if (q) { podpal(q); p.koniec = true; if (bron) poloz(s, p.typ, p.x, p.z); }
     } else if (p.y > s.gracz.y && p.y < s.gracz.y + 1.8 && odl(p, s.gracz) < s.gracz.r && s.gracz.unik <= 0) { p.koniec = true; zranGracza(s, p.sila, kat); }
     if (p.koniec) break;
-    if (p.y <= 0.05 || p.x * p.x + p.z * p.z > (ARENA - 0.2) ** 2 || FILARY.some((f) => p.y < 5 && odl(p, f) < f.r)) {
+    if (w1.y <= 0.05 || w1.x * w1.x + w1.z * w1.z > (ARENA - 0.2) ** 2 || FILARY.some((f) => w1.y < 5 && odl(w1, f) < f.r)) {
       p.koniec = true;
-      s.zdarzenia.push({ typ: 'uderzenie', x: p.x, y: max(0.05, p.y), z: p.z });
-      if (bron) poloz(s, p.typ, p.x, p.z, 1, 0, false, max(0.1, p.y)); else if (p.moj && s.los() < 0.6) poloz(s, 'strzaly', p.x, p.z, 1, 25);
+      s.zdarzenia.push({ typ: 'uderzenie', x: w1.x, y: max(0.05, w1.y), z: w1.z });
+      if (p.grot) { poloz(s, p.typ, p.x, p.z, 1, 0, true); const l = s.lezace.at(-1); if (l) l.wbita = { x: p.x, y: p.y, z: p.z, dx: p.vx / v, dy: p.vy / v, dz: p.vz / v }; }
+      else if (bron) poloz(s, p.typ, p.x, p.z, 1, 0, false, max(0.1, p.y)); else if (p.moj && s.los() < 0.6) poloz(s, 'strzaly', p.x, p.z, 1, 25);
     }
   }
   if (s.pociski.some((p) => p.koniec)) s.pociski = s.pociski.filter((p) => !p.koniec);

@@ -14,7 +14,7 @@ const obrec = (r, h, n = 128) => new THREE.CylinderGeometry(r, r, h, n, 1, true)
 
 export function zbudujArene(scena, rysownik) {
   const T = Object.fromEntries([['piasek', 2.1], ['mur', 1.6], ['drewno', 1.1], ['dachowka', 1.5]].map(([n, q]) => [n, upiecz(rysownik, n, 2048, q)])), ruchome = { swiatla: [] };
-  const D = THREE.DoubleSide, piasek = material(T.piasek, 11, 11, { grunt: true, skan: 'piasek', barwa: [1.35, 1.12, 0.86] }), mur = (x, y, o) => material(T.mur, x, y, { skan: 'mur', barwa: [1.3, 1.38, 1.45], ...o }), murB = mur(1, 1), deski = material(T.drewno, 1, 1, { skan: 'drewno', barwa: [0.95, 0.74, 0.55] }), dach = material(T.dachowka, 14, 2, { side: D });
+  const D = THREE.DoubleSide, piasek = material(T.piasek, 11, 11, { grunt: true, skan: 'piasek', barwa: [1.35, 1.12, 0.86] }), mur = (x, y, o) => material(T.mur, x, y, { skan: 'mur', barwa: [1.3, 1.38, 1.45], ...o }), murB = mur(1, 1), deski = material(T.drewno, 1, 1, { skan: 'drewno', barwa: [0.95, 0.74, 0.55] }), dach = material(T.dachowka, 14, 2, { side: D, skan: 'dachowka' });
   const bezCienia = (m) => { m.castShadow = false; return m; };
   bezCienia(dodaj(scena, new THREE.CircleGeometry(ARENA + 0.6, 96), piasek, 0, 0, 0, -PI / 2));
   bezCienia(dodaj(scena, new THREE.RingGeometry(40, 900, 64, 1), st({ color: '#4d5a30', roughness: 1 }), 0, -0.4, 0, -PI / 2));
@@ -41,11 +41,11 @@ export function zbudujArene(scena, rysownik) {
   wiele(scena, filar, murB, FILARY.map((f) => macierz(f.x, 0, f.z, los() * 3)));
   for (const f of FILARY) { const d = hypot(f.x, f.z), n = [-f.x / d, -f.z / d], x = f.x + n[0] * 1.12, q = f.z + n[1] * 1.12, g = grupa(scena, x, 2.6, q); dodaj(g, walec(0.045, 0.03, 0.75), deski); dodaj(g, walec(0.1, 0.05, 0.16), ZELAZO, 0, 0.38); dodaj(g, new THREE.TorusGeometry(0.09, 0.014, 6, 14), ZELAZO, 0, 0.42, 0, PI / 2); OG.push([x, 3.02, q, 0.85]); swiatlo(scena, ruchome, x + n[0] * 0.2, 3.3, q + n[1] * 0.2, 26, 13); for (let i = 0; i < 2; i++) dodaj(scena, kula(0.1 + los() * 0.14, 7, 5), murB, f.x + (los() - 0.5) * 2.8, 0.04, f.z + (los() - 0.5) * 2.8); }
   // Bramy: wieże, krata, kosze z ogniem
-  const stozek = material(T.dachowka, 5, 3);
+  const stozek = material(T.dachowka, 5, 3, { skan: 'dachowka' });
   for (const b of BRAMY) {
     const g = grupa(scena, b.x * 1.05, 0, b.z * 1.05); g.lookAt(0, 0, 0);
     for (const x of [-2.1, 2.1]) { dodaj(g, blok(0.95, 5, 1.5), murB, x, 2.5, 0); dodaj(g, walec(1.05, 1.18, 10, 24), mur(4, 5), x * 1.35, 5, -1.3); dodaj(g, walec(1.3, 1.08, 0.6, 24), mur(4, 0.4), x * 1.35, 10.1, -1.3); dodaj(g, new THREE.ConeGeometry(1.55, 3.2, 24), stozek, x * 1.35, 12, -1.3); for (let i = 0; i < 8; i++) dodaj(g, blok(0.34, 0.5, 0.26), murB, x * 1.35 + sin(i * 0.785) * 1.18, 10.6, -1.3 + cos(i * 0.785) * 1.18, 0, i * 0.785); for (const y of [4, 7]) dodaj(g, pudlo(0.16, 0.75, 0.1), CZERN, x * 1.35, y, -0.16); }
-    dodaj(g, blok(5.2, 1.1, 1.5), murB, 0, 4.7, 0); for (let i = 0; i < 9; i++) { const a = (i / 8) * PI; dodaj(g, blok(0.5, 0.72, 0.5), murB, cos(a) * 1.72, 2.5 + sin(a) * 1.62, 0.62, 0, 0, a - PI / 2); } dodaj(g, pudlo(3.2, 4.4, 0.1), CZERN, 0, 2.1, -0.55);
+    dodaj(g, blok(5.2, 1.1, 1.5), murB, 0, 4.7, 0); for (let i = 0; i < 9; i++) { const a = (i / 8) * PI; dodaj(g, blok(0.5, 0.72, 0.5), murB, cos(a) * 1.72, 2.5 + sin(a) * 1.62, 0.62, 0, 0, a - PI / 2); } dodaj(g, pudlo(3.2, 4.4, 0.1), CZERN, 0, 2.1, -0.85); gdySkan('drzwi', (q) => dodaj(g, q.geo, q.mat, 0, 0, -0.6));
     for (let i = -3; i <= 3; i++) { dodaj(g, walec(0.045, 0.045, 1.9, 8), ZELAZO, i * 0.46, 3.35, 0.1); dodaj(g, new THREE.ConeGeometry(0.07, 0.2, 6), ZELAZO, i * 0.46, 2.32, 0.1, PI); } for (let i = 0; i < 3; i++) dodaj(g, pudlo(3, 0.09, 0.06), ZELAZO, 0, 2.75 + i * 0.55, 0.1);
     for (const x of [-3.35, 3.35]) { const k = grupa(g, x, 0, 0.75); for (let i = 0; i < 3; i++) dodaj(k, walec(0.03, 0.03, 1.35, 6), ZELAZO, sin(i * 2.09) * 0.24, 0.62, cos(i * 2.09) * 0.24, cos(i * 2.09) * -0.25, 0, sin(i * 2.09) * 0.25); dodaj(k, new THREE.CylinderGeometry(0.36, 0.2, 0.28, 12, 1, true), st({ color: '#3a3b3f', metalness: 0.9, roughness: 0.55, side: D }), 0, 1.3); for (let i = 0; i < 5; i++) dodaj(k, walec(0.045, 0.045, 0.5, 6), deski, (los() - 0.5) * 0.25, 1.38, (los() - 0.5) * 0.25, los() * 3, 0, 1.3); k.updateWorldMatrix(true, false); const v = new THREE.Vector3(0, 1.42, 0).applyMatrix4(k.matrixWorld); OG.push([v.x, v.y, v.z, 1.35]); }
   }
@@ -67,7 +67,7 @@ export function zbudujArene(scena, rysownik) {
 
   scalNieruchome(scena);
   ruchome.krok = (t, zapal, moc) => { CZAS.value = t; ZAPAL.value += (zapal - ZAPAL.value) * 0.06; OGNIE.value = moc; for (const [l, f, i] of ruchome.swiatla) l.intensity = i * moc * (0.9 + sin(t * 11 + f) * 0.09 + sin(t * 23 + f * 2) * 0.07 + sin(t * 5 + f) * 0.06); };
-  for (const n of ['mur', 'drewno']) gdySkan(n, () => T[n].zwolnij()); // po podmianie wzór tylko zajmuje pamięć karty
+  for (const n of ['mur', 'drewno', 'dachowka']) gdySkan(n, () => T[n].zwolnij()); // po podmianie wzór tylko zajmuje pamięć karty
   ruchome.deski = deski; return ruchome;
 }
 // Nieruchome siatki o tym samym materiale stają się jedną: mniej pracy dla procesora i karty.
@@ -98,10 +98,14 @@ function tlum(scena, rzedy) {
   const cz = [], d = (g, rola, m) => { const n = g.attributes.position.count; cz.push({ g, m, rola, n }); };
   d(new THREE.CapsuleGeometry(0.17, 0.26, 2, 7), 0, macierz(0, 0.38, 0, 0, 1.12, 1, 0.78)); d(new THREE.CapsuleGeometry(0.1, 0.25, 2, 6), 0, macierz(0, 0.56, 0, 0, 1, 1, 0.9, 0, PI / 2)); d(walec(0.05, 0.06, 0.12, 5), 1, macierz(0, 0.72, 0)); d(kula(0.098, 8, 6), 1, macierz(0, 0.85, 0.01, 0, 0.88, 1.15, 1)); d(kula(0.022, 5, 4), 1, macierz(0, 0.84, 0.11)); d(new THREE.SphereGeometry(0.108, 8, 5, 0, 7, 0, 1.75), 2, macierz(0, 0.87, -0.012, 0, 0.95, 1.12, 1.02, -0.35));
   for (const x of [-1, 1]) { d(new THREE.CapsuleGeometry(0.075, 0.3, 1, 5), 3, macierz(x * 0.1, 0.12, 0.2, 0, 1, 1, 1, PI / 2)); d(new THREE.CapsuleGeometry(0.055, 0.3, 1, 4), 3, macierz(x * 0.1, -0.1, 0.38)); d(new THREE.CapsuleGeometry(0.052, 0.22, 1, 5), 4 + (x > 0), macierz(x * 0.24, 0.44, 0.02)); d(new THREE.CapsuleGeometry(0.04, 0.2, 1, 5), 4 + (x > 0), macierz(x * 0.23, 0.26, 0.12, 0, 1, 1, 1, -1)); d(kula(0.045, 5, 4), 6 + (x > 0), macierz(x * 0.23, 0.21, 0.24)); }
-  const g = scalGeo(cz.map(({ g: q, m }) => ({ g: q, m }))), rola = []; for (const c of cz) for (let i = 0; i < c.n; i++) rola.push(c.rola); g.setAttribute('rola', new THREE.Float32BufferAttribute(rola, 1));
-  const l = []; for (let r = 0; r < rzedy; r++) { const R = ARENA + 1.35 + r * 1.35, n = floor((R * PI * 2) / 0.62); for (let i = 0; i < n; i++) if (los() < 0.86) { const k = ((i + (los() - 0.5) * 0.35) / n) * PI * 2; if (r < 3 && BRAMY.some((b) => hypot(b.x * 1.08 - sin(k) * R, b.z * 1.08 - cos(k) * R) < 3.6)) continue; l.push([sin(k) * R, 3.72 + r * 0.82, cos(k) * R, k + PI + (los() - 0.5) * 0.4, 0.92 + los() * 0.2]); } }
-  const m = wiele(scena, g, st({ roughness: 0.95 }), l.map(([x, y, z, k, q]) => macierz(x, y, z, k, q, q, q)), false), kol = new THREE.Color(), dod = new Float32Array(l.length * 3); l.forEach((_, i) => { m.setColorAt(i, kol.set(['#7a2018', '#24427a', '#94702f', '#3f5230', '#5f4d3a', '#8b8069', '#4b274a', '#2c2a2e', '#a08b5e', '#64331a'][floor(los() * 10)]).multiplyScalar(0.55 + los() * 0.6)); dod.set([los() * 6.28, los(), los()], i * 3); }); g.setAttribute('dod', new THREE.InstancedBufferAttribute(dod, 3));
-  m.material.onBeforeCompile = (s) => { s.uniforms.czas = CZAS; s.uniforms.zapal = ZAPAL;
+  const wzor = scalGeo(cz.map(({ g: q, m }) => ({ g: q, m }))), rola = []; for (const c of cz) for (let i = 0; i < c.n; i++) rola.push(c.rola); wzor.setAttribute('rola', new THREE.Float32BufferAttribute(rola, 1));
+  const wszyscy = []; for (let r = 0; r < rzedy; r++) { const R = ARENA + 1.35 + r * 1.35, n = floor((R * PI * 2) / 0.62); for (let i = 0; i < n; i++) if (los() < 0.86) { const k = ((i + (los() - 0.5) * 0.35) / n) * PI * 2; if (r < 3 && BRAMY.some((b) => hypot(b.x * 1.08 - sin(k) * R, b.z * 1.08 - cos(k) * R) < 3.6)) continue; wszyscy.push([sin(k) * R, 3.72 + r * 0.82, cos(k) * R, k + PI + (los() - 0.5) * 0.4, 0.92 + los() * 0.2]); } }
+  // Widownia w 12 wycinkach: karta rysuje tylko te, na które patrzy kamera.
+  const mat = st({ roughness: 0.95 }), wycinki = Map.groupBy(wszyscy, ([x, , z]) => floor((Math.atan2(x, z) / PI + 1) * 5.999));
+  for (const l of wycinki.values()) {
+    const g = wzor.clone(), m = wiele(scena, g, mat, l.map(([x, y, z, k, q]) => macierz(x, y, z, k, q, q, q)), false), kol = new THREE.Color(), dod = new Float32Array(l.length * 3); l.forEach((_, i) => { m.setColorAt(i, kol.set(['#7a2018', '#24427a', '#94702f', '#3f5230', '#5f4d3a', '#8b8069', '#4b274a', '#2c2a2e', '#a08b5e', '#64331a'][floor(los() * 10)]).multiplyScalar(0.55 + los() * 0.6)); dod.set([los() * 6.28, los(), los()], i * 3); }); g.setAttribute('dod', new THREE.InstancedBufferAttribute(dod, 3)); m.frustumCulled = true;
+  }
+  mat.onBeforeCompile = (s) => { s.uniforms.czas = CZAS; s.uniforms.zapal = ZAPAL;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float rola; attribute vec3 dod; uniform float czas, zapal; varying float vRola; varying vec3 vDod; mat2 ob(float a){ return mat2(cos(a), sin(a), -sin(a), cos(a)); }')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vRola = rola; vDod = dod; float t = czas * (2.6 + dod.y * 2.) + dod.x, ch = smoothstep(dod.z * .75, dod.z * .75 + .25, zapal + .05 * step(.94, dod.y)), wst = ch * (.8 + .2 * sin(t * 2.6));

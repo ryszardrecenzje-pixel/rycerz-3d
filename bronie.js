@@ -1,5 +1,7 @@
 // Broń i wspólne narzędzia do budowania modeli.
 import * as THREE from 'three';
+import { gdySkan } from './skany.js';
+import { scal } from './postac.js';
 const { PI, sin, cos, floor } = Math;
 export const los = ((s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646)(4242);
 
@@ -24,6 +26,7 @@ const drewno = (c, w, h) => { c.fillStyle = '#6b4727'; c.fillRect(0, 0, w, h); f
 
 export const st = (o) => new THREE.MeshStandardMaterial(o);
 export const DREWNO = st({ map: tekstura(256, 256, drewno), roughness: 0.85 }), SKORA = st({ color: '#5a3a22', roughness: 0.8 }), STAL = st({ color: '#cdd3da', metalness: 0.95, roughness: 0.24 }), ZELAZO = st({ color: '#5b5e63', metalness: 0.85, roughness: 0.5 }), ZLOTO = st({ color: '#d8a843', metalness: 0.95, roughness: 0.3 }), CZERN = st({ color: '#0a0908', roughness: 1 });
+gdySkan('kij', (q) => { for (const t of [q.kolor, q.normalne, q.arm]) t.repeat.set(0.3, 1); DREWNO.color.set('#fff').multiplyScalar(2.6); Object.assign(DREWNO, { map: q.kolor, normalMap: q.normalne, roughnessMap: q.arm, roughness: 1, needsUpdate: true }); });
 export const DREWNO_JEDNOLITE = st({ color: '#6b4727', roughness: 0.9 });
 export const kamien = (px, py) => st({ map: tekstura(512, 512, mur(false), px, py), bumpMap: tekstura(512, 512, mur(true), px, py, false), bumpScale: 2.5, roughness: 0.95 });
 
@@ -34,7 +37,24 @@ export const grupa = (rodzic, x = 0, y = 0, z = 0) => { const g = new THREE.Grou
 export const walec = (a, b, h, n = 14) => new THREE.CylinderGeometry(a, b, h, n), kula = (r, a = 18, b = 12) => new THREE.SphereGeometry(r, a, b), pudlo = (x, y, z) => new THREE.BoxGeometry(x, y, z), tok = (pkt, n = 20) => new THREE.LatheGeometry(pkt.map(([x, y]) => new THREE.Vector2(x, y)), n);
 
 // ---------- broń: chwyt w punkcie 0, ostrze wzdłuż +z ----------
+// Model ze skanu, a dopóki się nie pobierze (albo gdy go nie ma), broń złożona z prostych brył.
 export function modelBroni(typ) {
+  let g = null;
+  gdySkan(typ, (q) => {
+    const gotowy = g; if (g) g.clear(); else g = new THREE.Group();
+    dodaj(g, q.geo, q.mat); if (typ === 'beczka') znakBeczki(g, 0.428); gotowy?.userData.naZmiane?.();
+  });
+  return (g ??= zWzoru(typ));
+}
+// Broń z wielu brył składamy raz, łączymy w jedną siatkę na materiał i dalej tylko klonujemy. Łuk ma ruchomą cięciwę, więc powstaje za każdym razem.
+const szablony = new Map();
+function zWzoru(typ) {
+  if (typ === 'luk') return wzorBroni(typ);
+  if (!szablony.has(typ)) { const g = wzorBroni(typ); scal(g); szablony.set(typ, g); }
+  return szablony.get(typ).clone(true);
+}
+function znakBeczki(g, r) { dodaj(g, new THREE.CylinderGeometry(r, r, 0.15, 32, 1, true), st({ color: '#8f1a10', roughness: 0.8 }), 0, 0.5); dodaj(g, walec(0.012, 0.012, 0.22, 6), SKORA, 0.08, 1.05, 0, 0, 0, -0.5); }
+function wzorBroni(typ) {
   const g = new THREE.Group();
   if (typ === 'miecz') {
     const k = new THREE.Shape(); k.moveTo(-0.032, 0); k.lineTo(-0.026, 0.82); k.lineTo(0, 0.95); k.lineTo(0.026, 0.82); k.lineTo(0.032, 0);
@@ -49,8 +69,13 @@ export function modelBroni(typ) {
     for (let i = 0; i < 14; i++) { const v = new THREE.Vector3().setFromSphericalCoords(0.12, Math.acos(1 - (2 * (i + 0.5)) / 14), i * 2.4), c = dodaj(gl, new THREE.ConeGeometry(0.022, 0.085, 6), STAL, v.x, v.y, v.z); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); }
   }
   if (typ === 'wlocznia') {
-    dodaj(g, walec(0.017, 0.019, 2.1, 10), DREWNO, 0, 0, 0.35, PI / 2); dodaj(g, walec(0.022, 0.022, 0.26), SKORA, 0, 0, 0, PI / 2); dodaj(g, walec(0.028, 0.02, 0.16), ZELAZO, 0, 0, 1.42, PI / 2); dodaj(g, new THREE.ConeGeometry(0.02, 0.1, 8), ZELAZO, 0, 0, -0.74, -PI / 2);
-    const k = new THREE.Shape(); k.moveTo(-0.016, 0); k.quadraticCurveTo(-0.075, 0.1, 0, 0.36); k.quadraticCurveTo(0.075, 0.1, 0.016, 0); const o = new THREE.ExtrudeGeometry(k, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.009, bevelSize: 0.005, bevelSegments: 1 }); o.rotateX(PI / 2); dodaj(g, o, STAL, 0, 0, 1.47);
+    // Jesionowe drzewce zwężone ku końcom, kuta tuleja z nitami i wąsami, liściasty grot o przekroju rombu.
+    dodaj(g, walec(0.0165, 0.021, 1.35, 14), DREWNO, 0, 0, 0.725, PI / 2); dodaj(g, walec(0.021, 0.0165, 0.75, 14), DREWNO, 0, 0, -0.325, PI / 2);
+    dodaj(g, walec(0.0245, 0.0245, 0.34), SKORA, 0, 0, 0, PI / 2); for (let i = 0; i < 9; i++) dodaj(g, new THREE.TorusGeometry(0.0245, 0.0035, 5, 14), SKORA, 0, 0, -0.16 + i * 0.04, 0.25);
+    dodaj(g, walec(0.013, 0.025, 0.24, 14), ZELAZO, 0, 0, 1.42, PI / 2); for (const z of [1.31, 1.345]) dodaj(g, new THREE.TorusGeometry(0.024, 0.005, 6, 16), ZELAZO, 0, 0, z);
+    for (const y of [-1, 1]) { dodaj(g, pudlo(0.011, 0.004, 0.3), ZELAZO, 0, y * 0.0205, 1.17); for (const z of [1.06, 1.16, 1.26]) dodaj(g, kula(0.006, 6, 5), STAL, 0, y * 0.023, z); }
+    dodaj(g, pudlo(0.13, 0.014, 0.022), ZELAZO, 0, 0, 1.49); dodaj(g, new THREE.ConeGeometry(0.0175, 0.14, 10), ZELAZO, 0, 0, -0.76, -PI / 2);
+    const o = tok([[0.013, 0], [0.02, 0.05], [0.05, 0.13], [0.046, 0.2], [0.028, 0.32], [0, 0.44]], 4); o.scale(1, 1, 0.24); o.rotateX(PI / 2); const ost = o.toNonIndexed(); ost.computeVertexNormals(); dodaj(g, ost, STAL, 0, 0, 1.5);
   }
   if (typ === 'topor') {
     dodaj(g, walec(0.022, 0.024, 1.15, 10), DREWNO, 0, 0, 0.36, PI / 2); dodaj(g, walec(0.027, 0.027, 0.3), SKORA, 0, 0, 0, PI / 2); dodaj(g, kula(0.032), ZELAZO, 0, 0, -0.22); dodaj(g, pudlo(0.05, 0.07, 0.15), ZELAZO, 0, 0, 0.8);
@@ -59,7 +84,7 @@ export function modelBroni(typ) {
   }
   if (typ === 'beczka') {
     const w = tok([[0, 0], [0.33, 0], [0.4, 0.25], [0.42, 0.5], [0.4, 0.75], [0.33, 1], [0.3, 0.97], [0, 0.97]], 24); dodaj(g, w, DREWNO); for (const [y, r] of [[0.14, 0.372], [0.36, 0.415], [0.64, 0.415], [0.86, 0.372]]) dodaj(g, new THREE.TorusGeometry(r, 0.018, 6, 28), ZELAZO, 0, y, 0, PI / 2);
-    dodaj(g, new THREE.CylinderGeometry(0.424, 0.424, 0.2, 24, 1, true), st({ color: '#8f1a10', roughness: 0.7 }), 0, 0.5); dodaj(g, walec(0.012, 0.012, 0.22, 6), SKORA, 0.08, 1.05, 0, 0, 0, -0.5);
+    znakBeczki(g, 0.424);
   }
   if (typ === 'luk') {
     const kr = new THREE.CatmullRomCurve3([[0, 0.68, -0.13], [0, 0.6, -0.12], [0, 0.32, 0.03], [0, 0, 0.06], [0, -0.32, 0.03], [0, -0.6, -0.12], [0, -0.68, -0.13]].map((p) => new THREE.Vector3(...p)));

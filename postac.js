@@ -56,6 +56,7 @@ function materialy(o, krew) {
   // Zbiry noszą zardzewiałe żelazo ze skanu, rycerze czystą stal; skóra ma prawdziwe zmarszczki.
   if (o.matowa) gdySkan('metal', (q) => { m.stal.color.lerp(new THREE.Color('#fff'), 0.3); Object.assign(m.stal, { map: q.kolor, normalMap: q.normalne, roughnessMap: q.arm, metalnessMap: q.arm, bumpMap: null, roughness: 1, metalness: 1, needsUpdate: true }); });
   gdySkan('skora', (q) => Object.assign(m.skora, { normalMap: q.normalne, roughnessMap: q.arm, bumpMap: null, roughness: 1, needsUpdate: true }));
+  gdySkan('len', (q) => { for (const t of [q.normalne, q.arm]) t.repeat.set(2, 2); Object.assign(m.tkanina, { normalMap: q.normalne, roughnessMap: q.arm, bumpMap: null, roughness: 1, needsUpdate: true }); });
   for (const k in m) zKrwia(m[k], krew); return m;
 }
 
@@ -106,7 +107,7 @@ export function scalGeo(l) {
   const o = new THREE.BufferGeometry(); for (const [n, a, k] of [['position', poz, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', kol, 3]]) o.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); o.setIndex(ind); return o;
 }
 // Łączy siatki jednego stawu o tym samym materiale, żeby karta graficzna miała mniej pracy.
-function scal(g) {
+export function scal(g) {
   for (const d of [...g.children]) if (!d.isMesh) scal(d);
   const wg = new Map(); for (const m of g.children.filter((q) => q.isMesh)) { m.updateMatrix(); if (!wg.has(m.material)) wg.set(m.material, []); wg.get(m.material).push({ g: m.geometry, m: m.matrix }); g.remove(m); }
   for (const [mat, l] of wg) { const m = new THREE.Mesh(scalGeo(l), mat); m.castShadow = !['okucie', 'oko', 'teczowka', 'czern', 'znak', 'zar', 'cialo'].includes(mat.name) || mat.userData.glowny; m.receiveShadow = true; g.add(m); }
@@ -246,7 +247,9 @@ export function postac(scena, rodzaj, wys = 1.8) {
   const spr = (nazwa, k, c, sila, os = 'x', baza) => { const q = g.getObjectByName(nazwa); if (q) p.sprezyny.push({ q, k, c, sila, os, a: 0, v: 0, baza }); };
   for (let i = 0; i < 4; i++) { spr(`folda${i}`, 190 - i * 25, 9, 0.35 + i * 0.3); for (const n of ['P', 'L']) spr(`naram${n}${i}`, 260, 11, 0.8 + i * 0.35, 'z', { ramie: 'ramie' + n, ile: [0.22, 0.42, 0.62, 0.8][i] }); }
   for (const n of ['P', 'L']) spr('taszka' + n, 120, 7, 1.7, 'x', { noga: 'noga' + n }); spr('przylbica', 300, 9, 0.55); spr('kolczan', 150, 7, 0.9);
-  p.usun = () => { g.removeFromParent(); for (const t of p.tkaniny) t.usun(); for (const k in M) M[k].dispose(); p.bron?.traverse((q) => { if (q.isMesh && q.material.userData.wlasny) q.material.dispose(); }); };
+  // Zbiry dostają poobijaną tarczę ze skanu, rycerze i bossowie zachowują herby.
+  if (p.tarcza && (o.matowa || rodzaj === 'tarczownik')) { const t = p.tarcza, mm = []; p.tarczaMat = mm; for (const n of ['tarcza', 'tarczaOkucie']) gdySkan(n, (q) => { if (n === 'tarcza') t.clear(); const k = dodaj(t, q.geo, zKrwia(q.mat.clone(), krew)); k.castShadow = k.receiveShadow = true; mm.push(k.material); }); }
+  p.usun = () => { g.removeFromParent(); for (const t of p.tkaniny) t.usun(); for (const k in M) M[k].dispose(); for (const q of p.tarczaMat ?? []) q.dispose(); p.bron?.traverse((q) => { if (q.isMesh && q.material.userData.wlasny) q.material.dispose(); }); };
   scena.add(g); g.updateMatrixWorld(true); const gr = o.gruby ?? 1;
   if (o.zbroja !== 'naga') for (const z of [1, -1]) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.cialo, 0.25 * gr, 0.44, 4, 6, -0.03, z * (o.zbroja === 'plytowa' ? 0.175 : 0.158) * gr, 0.25)); else for (const z of [1, -1]) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.cialo, 0.3 * gr, 0.5, 4, 6, -0.01, z * 0.15 * gr, 0.2));
   if (o.plaszcz) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.tulow, o.plaszcz[0] * 0.76 * gr, o.plaszcz[1], 9, 11, 0.47, -0.19 * gr, 0.75));
@@ -254,7 +257,7 @@ export function postac(scena, rodzaj, wys = 1.8) {
 }
 export function trzymaj(p, typ) {
   if (p.typ === typ) return; p.bron?.removeFromParent(); p.typ = typ; p.bron = null; const dlon = typ === 'luk' ? 'dlonL' : 'dlonP';
-  if (typ && typ !== 'piesc' && !p.uciete.has(dlon)) { p.bron = modelBroni(typ); p.krewBroni = { value: 0 }; p.bron.traverse((q) => { if (q.isMesh) { q.material = zKrwia(q.material.clone(), p.krewBroni); q.material.userData.wlasny = true; } }); p[dlon].add(p.bron); if (typ === 'luk') p.bron.rotation.x = PI / 2; }
+  if (typ && typ !== 'piesc' && !p.uciete.has(dlon)) { p.bron = modelBroni(typ); p.krewBroni = { value: 0 }; p.bron.userData.naZmiane = () => p.bron.traverse((q) => { if (q.isMesh && !q.material.userData.wlasny) { q.material = zKrwia(q.material.clone(), p.krewBroni); q.material.userData.wlasny = true; } }); p[dlon].add(p.bron); p.bron.userData.naZmiane(); if (typ === 'luk') p.bron.rotation.x = PI / 2; }
   if (p.tarcza) p.tarcza.visible = typ !== 'luk';
 }
 const ZALEZNE = { glowa: ['glowa'], ramieP: ['ramieP', 'lokiecP', 'dlonP'], ramieL: ['ramieL', 'lokiecL', 'dlonL'], lokiecP: ['lokiecP', 'dlonP'], lokiecL: ['lokiecL', 'dlonL'], kolanoP: ['kolanoP', 'stopaP'], kolanoL: ['kolanoL', 'stopaL'] };
@@ -284,10 +287,10 @@ export function animuj(p, a, dt) {
   if (p.uciete.has('lokiecP')) { c.rPx = -0.2 + sin(p.czas * 14) * 0.12; c.rLx = -1; c.rLy = -0.7; c.lL = -1.3; c.tx = 0.3; } if (p.uciete.has('lokiecL')) { c.rLx = -0.3 + sin(p.czas * 14) * 0.12; c.tx = 0.2; }
   const poziom = p.typ === 'wlocznia'; if (poziom) { c.rPx = -0.15 + s * 0.2 * k; c.lP = -1.35; }
   let przed = 0, po = 0; if (a.rodzaj) { przed = gladko(a.t); po = a.t > 1 ? gladko((a.t - 1) * 1.15) : 0; }
-  let anim = null; if (a.rodzaj === 'cios') anim = poza(p, a, c); else p.nrRuchu = null;
+  let anim = null; if (a.rodzaj === 'cios' || a.anim === 'oszczep') anim = poza(p, a, c); else p.nrRuchu = null;
   if (a.rodzaj === 'blok') { c.rLx = -0.95; c.rLy = -0.72; c.rLz = 0.05; c.lL = -1.15; c.tx = 0.16; c.ty = -0.12; c.rPx = 0.1; c.lP = -1.5; c.gx = 0.02; if (!p.tarcza) { c.rPx = -1.25; c.rPy = 0.5; c.lP = -1.1; c.dP = 0.4; } }
   if (a.rodzaj === 'kop') { const q = gladko(a.t) * (1 - po); c.tx = -0.3 * q; c.rPz = -0.5; c.rLz = 0.4; }
-  if (a.rodzaj === 'rzut') { const r = gladko((a.t - 0.4) / 0.6); c.rPx = lerp(lerp(lerp(c.rPx, -3.1, przed), -1.1, r), -0.35, po); c.lP = lerp(-1.6, -0.2, r); c.ty = lerp(-0.7, 0.65, r) * (1 - po); c.tx = 0.35 * r * (1 - po); }
+  if (a.rodzaj === 'rzut' && !anim) { const r = gladko((a.t - 0.4) / 0.6); c.rPx = lerp(lerp(lerp(c.rPx, -3.1, przed), -1.1, r), -0.35, po); c.lP = lerp(-1.6, -0.2, r); c.ty = lerp(-0.7, 0.65, r) * (1 - po); c.tx = 0.35 * r * (1 - po); }
   if (a.rodzaj === 'luk') { const q = a.pochyl ?? 0; c.rLx = -PI / 2 - q; c.lL = -0.03; c.rLy = -0.15; c.ty = -0.35; c.rPx = -1.5 - q; c.rPy = 0.65 - a.t * 0.45; c.lP = -0.7 - a.t * 1.6; }
   if (a.rodzaj === 'ogluszony') { c.tx = -0.38; c.tz = 0.15; c.rPx = 0.4; c.rLx = 0.3; c.rPz = -0.7; c.rLz = 0.7; c.gx = -0.35; }
   if (a.rodzaj === 'lezy') { c.tx = -0.1; c.rPx = -0.4; c.rPz = -1.2; c.rLx = -0.2; c.rLz = 1.1; c.lP = -0.6; c.lL = -0.5; c.gx = 0.25; }
@@ -300,7 +303,12 @@ export function animuj(p, a, dt) {
   for (const o of ['x', 'z']) { re['v' + o] += (-160 * re[o] - 15 * re['v' + o]) * dt; re[o] = max(-0.7, min(0.7, re[o] + re['v' + o] * dt)); }
   c.tx += re.x; c.tz += re.z; c.gx -= re.x * 0.7;
   const w = min(1, dt * (anim ? 60 : a.rodzaj ? 24 : 12)), u = (o, os, v) => { o.rotation[os] = lerp(o.rotation[os], v, w); }, tyPrzed = p.tulow.rotation.y;
-  u(p.tulow, 'x', c.tx + odd * 0.012); u(p.tulow, 'y', c.ty); u(p.tulow, 'z', c.tz); u(p.ramieP, 'x', c.rPx); u(p.ramieP, 'z', c.rPz); u(p.ramieP, 'y', c.rPy); u(p.lokiecP, 'x', c.lP); u(p.ramieL, 'x', c.rLx); u(p.ramieL, 'z', c.rLz); u(p.ramieL, 'y', c.rLy); u(p.lokiecL, 'x', c.lL); u(p.dlonP, 'x', c.dP); u(p.glowa, 'y', -c.ty * 0.75); u(p.glowa, 'x', c.gx - c.tx * 0.5);
+  u(p.tulow, 'x', c.tx + odd * 0.012); u(p.tulow, 'y', c.ty); u(p.tulow, 'z', c.tz); u(p.ramieP, 'x', c.rPx); u(p.ramieP, 'z', c.rPz); u(p.ramieP, 'y', c.rPy); u(p.lokiecP, 'x', c.lP); u(p.ramieL, 'x', c.rLx); u(p.ramieL, 'z', c.rLz); u(p.ramieL, 'y', c.rLy); u(p.lokiecL, 'x', c.lL); p.dlonP.rotation.y = p.dlonP.rotation.z = 0; u(p.dlonP, 'x', c.dP); u(p.glowa, 'y', -c.ty * 0.75); u(p.glowa, 'x', c.gx - c.tx * 0.5);
+  // Przy rzucie dłoń trzyma włócznię poziomo nad barkiem i cały czas celuje grotem przed siebie.
+  if (anim === 'oszczep' && p.bron) {
+    p.lokiecP.updateWorldMatrix(true, false); p.lokiecP.getWorldQuaternion(QS).invert(); E0.set(-0.12, p.grupa.rotation.y, 0, 'YXZ'); QS.multiply(Q0.setFromEuler(E0)); E0.order = 'XYZ'; p.dlonP.quaternion.slerp(QS, gladko(a.t / 0.35)); Q0.identity();
+    p.bron.position.z = -0.35 * gladko(a.t / 0.4); // chwyt bliżej środka ciężkości
+  }
   // Obrót całym ciałem w ciosie wirowym i miękkie kolana w walce.
   const mlyn = anim === 'mlyn', obr = mlyn ? gladko((a.t - 0.5) / (a.obrotow > 1 ? 1.25 : 0.95)) * PI * 2 * (a.obrotow ?? 1) : 0, cel = 0.915 - 0.045 * k - (a.rodzaj === 'blok' ? 0.05 : 0) - (anim ? 0.035 + max(0, c.tx) * 0.1 : 0) - (p.obnizenie ?? 0) + odd * 0.003;
   p.cialo.rotation.set(0, obr, 0); p.cialo.position.set(0, lerp(p.cialo.position.y, cel, min(1, dt * 16)), 0);

@@ -40,6 +40,8 @@ export const BRONIE = {
   luk:     { nazwa: 'Łuk',     rany: 62, naciag: 0.8, predkosc: 44, rzut: 18 },
 };
 export const RZUT = { zamach: 0.16, czas: 0.45, predkosc: 23, grawitacja: 13 };
+// Włócznia leci grotem do przodu; grot: odległość od dłoni do ostrza, przebija: ile prędkości zostaje po zabiciu wroga.
+export const OSZCZEP = { zamach: 0.42, czas: 0.85, predkosc: 29, grawitacja: 9, wykrok: 0.8, grot: 1.75, przebija: 0.5 };
 export const GRAWITACJA_STRZALY = 7;
 export const GLOWA = 2; // mnożnik za trafienie w głowę pociskiem
 

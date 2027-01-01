@@ -196,7 +196,7 @@ function synchronizuj(dt) {
     rycerz.grupa.position.set(g.x, g.y, g.z);
     rycerz.grupa.rotation.y = g.unik > 0 ? g.katUniku : g.kat;
     const wstecz = cos(g.ruchKat - g.kat) < -0.3;
-    animuj(rycerz, g.unik > 0 ? { v: 0, rodzaj: 'unik', t: 1 - g.unik / RYCERZ.unik.czas } : a ? { v: g.predkosc, wstecz, rodzaj: a.rodzaj, anim: a.anim, nr: a.nr, wind: a.mocny || a.ruch === 'mlyn' ? 0.66 : 0.5, obrotow: a.ruch === 'wir' ? 3 : 1, t: a.t < a.zamach ? a.t / a.zamach : 1 + min(1, (a.t - a.zamach) / ((a.koniec ?? a.czas) - a.zamach)) } : g.y > 0 ? { v: 0, rodzaj: 'skok' } : g.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : g.blok > 0 ? { v: g.predkosc, wstecz, rodzaj: 'blok' } : g.naciag > 0 ? { v: g.predkosc, wstecz, rodzaj: 'luk', t: g.naciag, pochyl } : { v: g.predkosc, wstecz }, dt);
+    animuj(rycerz, g.unik > 0 ? { v: 0, rodzaj: 'unik', t: 1 - g.unik / RYCERZ.unik.czas } : a ? { v: g.predkosc, wstecz, rodzaj: a.rodzaj, anim: a.anim, nr: a.nr, wind: a.anim === 'oszczep' ? 0.62 : a.mocny || a.ruch === 'mlyn' ? 0.66 : 0.5, obrotow: a.ruch === 'wir' ? 3 : 1, t: a.t < a.zamach ? a.t / a.zamach : 1 + min(1, (a.t - a.zamach) / ((a.koniec ?? a.czas) - a.zamach)) } : g.y > 0 ? { v: 0, rodzaj: 'skok' } : g.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : g.blok > 0 ? { v: g.predkosc, wstecz, rodzaj: 'blok' } : g.naciag > 0 ? { v: g.predkosc, wstecz, rodzaj: 'luk', t: g.naciag, pochyl } : { v: g.predkosc, wstecz }, dt);
   }
   for (const w of s.wrogowie) {
     const p = wrogowie.get(w.id) ?? nowyWrog(w); p.grupa.position.set(w.x, w.y, w.z); const lezy = w.y > 0.05 || w.lezy > 0.35; p.przewrot = (p.przewrot ?? 0) + ((lezy ? 1 : 0) - (p.przewrot ?? 0)) * min(1, dt * (lezy ? 7 : 5)); p.grupa.rotation.set(0, w.kat, 0); if (p.przewrot > 0.01) { p.grupa.rotateX(-p.przewrot * PI * 0.48); p.grupa.position.y += p.przewrot * 0.17 + (w.y > 0.05 ? p.przewrot * 0.5 : 0); }
@@ -206,14 +206,17 @@ function synchronizuj(dt) {
     animuj(p, lezy ? { v: 0, rodzaj: 'lezy' } : w.ogluszony > 0 ? { v: 0, rodzaj: 'ogluszony', t: 1 } : w.szarza > (w.boss ? SZARZA.czas : 0.32) ? { v: 0, rodzaj: 'cios', anim: 'gora', nr: 's' + w.id, t: 0.7 } : w.atak > 0 ? { v: 0, rodzaj: luk ? 'luk' : 'cios', anim: ruchWroga(w), nr: w.id + '/' + w.ciosNr, t: luk ? 1 - w.atak / w.zamach : max(0, 1 - w.atak / w.zamach) * 0.95 } : p.poCiosie > 0 && !luk ? { v: 0, rodzaj: 'cios', anim: p.anim, nr: p.nrRuchu, t: 1 + (1 - p.poCiosie / 0.55) } : w.tarcza && w.predkosc < 2.5 ? { v: w.predkosc, rodzaj: 'blok' } : { v: w.predkosc }, dt);
     p.pasek.visible = !w.boss && w.hp < w.maxHp; const h = max(0.001, w.hp / w.maxHp); p.pasek.children[1].scale.x = 0.78 * h; p.pasek.children[1].center.x = 0.5 / h;
   }
-  for (const p of s.pociski) { let m = pociski.get(p.id); if (!m) { m = modelBroni(p.typ); m.userData.obrot = 0; scena.add(m); pociski.set(p.id, m); } m.position.set(p.x, p.y, p.z); m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz); if (p.typ !== 'strzala') { m.userData.obrot += dt * 15; m.rotateX(m.userData.obrot); } }
+  for (const p of s.pociski) { let m = pociski.get(p.id); if (!m) { m = modelBroni(p.typ); m.userData.obrot = 0; scena.add(m); pociski.set(p.id, m); } m.position.set(p.x, p.y, p.z); m.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz); m.userData.obrot += dt;
+    // Włócznia leci grotem do przodu: kręci się wokół drzewca i lekko drga po wyrzucie. Reszta broni koziołkuje.
+    if (p.grot) { const q = m.userData.obrot; m.rotateX(sin(q * 42) * 0.05 * Math.exp(-q * 5)); m.rotateZ(q * 9); } else if (p.typ !== 'strzala') m.rotateX(m.userData.obrot * 15); }
   usunBrakujace(pociski, s.pociski);
   for (const q of s.beczki) { let m = beczki.get(q.id); if (!m) { m = modelBroni('beczka'); m.position.set(q.x, 0, q.z); m.rotation.y = q.nr * 2; scena.add(m); beczki.set(q.id, m); } if (q.lont > 0) { m.scale.setScalar(1 + sin(q.lont * 60) * 0.03); czastki.iskry(q.x, 1.15, q.z, 3, 3); } }
   usunBrakujace(beczki, s.beczki);
   const bliska = najblizszaBron(s);
   for (const l of s.lezace) {
     let m = lezace.get(l.id);
-    if (!m) { m = new THREE.Group(); const k = modelBroni(l.typ), bron = BRONIE[l.typ]; if (l.typ === 'miecz') { k.rotation.x = PI / 2 - 0.2; k.position.y = 0.85; } else if (l.typ === 'wlocznia') { k.rotation.x = PI / 2 - 0.15; k.position.y = 1.6; } else if (l.typ === 'topor') { k.rotation.x = PI / 2 - 0.3; k.position.y = 0.95; } else if (l.typ === 'maczuga') { k.rotation.x = PI / 2 - 0.35; k.position.y = 0.62; } else if (l.typ === 'luk') { k.rotation.set(0.3, 0, 0); k.position.y = 0.7; } else if (l.typ === 'strzaly') { k.rotation.x = PI / 2 - 0.15; k.position.y = 0.66; } k.traverse((o) => { o.castShadow = true; }); const r = new THREE.Mesh(geoKrag, bron ? matKrag : matCzerw); r.rotation.x = -PI / 2; r.position.y = 0.03; m.add(k, r); m.position.set(l.x, 0, l.z); m.rotation.y = l.id * 1.7; if (bron && !l.pion) { k.rotation.set(0.6, 0, 0); k.position.y = l.y; m.userData.spada = { vy: 1.5, w: 7 + (l.id % 5) }; } scena.add(m); lezace.set(l.id, m); }
+    if (!m) { m = new THREE.Group(); const k = modelBroni(l.typ), bron = BRONIE[l.typ]; if (l.typ === 'miecz') { k.rotation.x = PI / 2 - 0.2; k.position.y = 0.85; } else if (l.typ === 'wlocznia') { k.rotation.x = PI / 2 - 0.15; k.position.y = 1.6; } else if (l.typ === 'topor') { k.rotation.x = PI / 2 - 0.3; k.position.y = 0.95; } else if (l.typ === 'maczuga') { k.rotation.x = PI / 2 - 0.35; k.position.y = 0.62; } else if (l.typ === 'luk') { k.rotation.set(0.3, 0, 0); k.position.y = 0.7; } else if (l.typ === 'strzaly') { k.rotation.x = PI / 2 - 0.15; k.position.y = 0.66; } k.traverse((o) => { o.castShadow = true; }); const r = new THREE.Mesh(geoKrag, bron ? matKrag : matCzerw); r.rotation.x = -PI / 2; r.position.y = 0.03; m.add(k, r); m.position.set(l.x, 0, l.z); m.rotation.y = l.id * 1.7; if (bron && !l.pion) { k.rotation.set(0.6, 0, 0); k.position.y = l.y; m.userData.spada = { vy: 1.5, w: l.typ === 'wlocznia' ? 2.2 : 7 + (l.id % 5) }; } if (l.wbita) { const w = l.wbita; m.rotation.y = 0; k.position.set(w.x - l.x, w.y, w.z - l.z); k.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(w.dx, w.dy, w.dz)); m.userData.drga = { t: 0, q: k.quaternion.clone() }; dzwiek.graj('cialo', 0.5); } scena.add(m); lezace.set(l.id, m); }
+    const dr = m.userData.drga; if (dr && dr.t < 1.2) { dr.t += dt; const k = m.children[0]; k.quaternion.copy(dr.q); k.rotateX(sin(dr.t * 55) * 0.045 * Math.exp(-dr.t * 5)); } // wbita włócznia jeszcze drży
     const sp = m.userData.spada; if (sp) { const k = m.children[0]; sp.vy -= 14 * dt; k.position.y += sp.vy * dt; k.rotation.x += sp.w * dt; if (k.position.y < 0.05) { k.position.y = 0.05; if (sp.vy < -1.2) { sp.vy *= -0.33; sp.w *= 0.5; dzwiek.graj('stal'); czastki.kurz(l.x, l.z, 3, 0.7, 0.25); } else { const r = Math.round(k.rotation.x / PI) * PI; k.rotation.x += (r - k.rotation.x) * min(1, dt * 14); sp.vy = 0; sp.w = 0; if (l.typ === 'luk') k.rotation.z += (PI / 2 - k.rotation.z) * min(1, dt * 14); if (Math.abs(r - k.rotation.x) < 0.01) m.userData.spada = null; } } }
     m.children[1].scale.setScalar((l === bliska ? 1.7 : 1.15) + sin(s.czas * 5) * 0.12);
   }
@@ -264,7 +267,7 @@ function ustawTryb(t) { tryb = t; jakosc = t === 'ultra' ? max(1, devicePixelRat
 $('#grafika').value = tryb; $('#grafika').addEventListener('change', (e) => ustawTryb(e.target.value));
 function rozmiar() { rysownik.setPixelRatio(jakosc); rysownik.setSize(innerWidth, innerHeight); obraz.rozmiar(rysownik.domElement.width, rysownik.domElement.height); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); }
 addEventListener('resize', rozmiar); ustawTryb(tryb);
-let ostatni = performance.now(), czas = 0, graOd = 0;
+let ostatni = performance.now(), czas = 0, graOd = 0, nrKlatki = 0;
 function klatka(teraz) {
   const przerwa = teraz - ostatni, dt = min(0.1, przerwa / 1000); ostatni = teraz; czas += dt;
   // Klatka dłuższa niż ćwierć sekundy to przepełniona karta: od razu niżej i bez powrotów. Pierwsze dwie sekundy to rozruch, a przerwa ponad 3 s to przełączona karta przeglądarki.
@@ -283,6 +286,8 @@ function klatka(teraz) {
   blyskW.intensity *= Math.exp(-dt * 7); if (niebo.stan.deszcz > 0.9 && Math.random() < dt * 0.13) { niebo.u.blysk.value = 1; dzwiek.graj('grom'); }
   niebo.pol.intensity = niebo.stan.polMoc + niebo.u.blysk.value * 4; const j = 0.35 + niebo.stan.moc * 0.16; czastki.swiatlo.value.copy(niebo.stan.kolor).multiplyScalar(j).add(niebo.stan.pole.clone().multiplyScalar(niebo.stan.polMoc * 0.35)); czastki.krok(d || (gra ? 0 : dt), czas, niebo.stan.deszcz, arena.zrodla);
   dzwiek.tlo(zapal, niebo.stan.deszcz, gra && s.stan === 'walka', s.wrogowie.some((w) => w.boss));
+  // Cienie to drugie rysowanie całej sceny; co druga klatka wystarcza i odciąża procesor.
+  rysownik.shadowMap.autoUpdate = tryb === 'ultra'; if (nrKlatki++ % 2 === 0) rysownik.shadowMap.needsUpdate = true;
   hud(); obraz.rysuj(scena, kamera, niebo, czas, bol, s.gracz.szalCzas > 0 ? 1 : 0); requestAnimationFrame(klatka);
 }
 menu('Arena Rycerza', $('#opis').textContent, 'Wejdź na arenę'); requestAnimationFrame(klatka);

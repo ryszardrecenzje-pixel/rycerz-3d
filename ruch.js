@@ -12,6 +12,7 @@ const POZY = {
   sztych:  [{ ty: -0.85, tx: 0.05, rPx: 0.55, rPy: 0, lP: -1.95, dP: 1.35 }, { ty: 0.55, tx: 0.36, rPx: -1.42, rPy: -0.35, lP: -0.06, dP: 1.42 }, { ty: 0.5, tx: 0.33, rPx: -1.3, rPy: -0.3, lP: -0.3, dP: 1.5 }],
   mlyn:    [{ ty: -0.9, tx: 0.12, rPx: -1.5, rPy: -0.9, lP: -0.7, dP: 1.2 }, { ty: 0.1, tx: 0.18, tz: -0.12, rPx: -1.48, rPy: -0.2, lP: -0.1, dP: 1.42 }, { ty: 0.5, tx: 0.15, tz: -0.1, rPx: -1.4, rPy: 0.4, lP: -0.15, dP: 1.42 }],
   zeskok:  [{ ty: -0.25, tx: -0.4, rPx: -3.0, rPy: 0, lP: -1.3, dP: -0.4 }, { ty: 0.2, tx: 0.72, rPx: -0.95, rPy: 0.1, lP: -0.1, dP: 1.2 }, { ty: 0.25, tx: 0.82, rPx: -0.5, rPy: 0.2, lP: -0.2, dP: 1.2 }],
+  oszczep: [{ ty: -1.1, tx: -0.24, tz: 0.12, rPx: -1.7, rPy: 0, rPz: -1.3, lP: -1.3, rLx: -1.5, rLy: 0.35, lL: -0.15 }, { ty: 0.4, tx: 0.28, tz: -0.06, rPx: -2.3, rPy: 0, rPz: -0.4, lP: -0.2, rLx: -0.5, rLy: 0.1, lL: -1.1 }, { ty: 0.85, tx: 0.4, tz: -0.1, rPx: -0.9, rPy: 0, rPz: 0.1, lP: -0.25, rLx: 0.15, rLy: 0, lL: -1 }],
   prosty:  [{ ty: -0.55, tx: 0.05, rPx: -0.6, rPy: 0, lP: -2.15, dP: 0 }, { ty: 0.65, tx: 0.24, rPx: -1.55, rPy: -0.2, lP: -0.05, dP: 0 }, { ty: 0.5, tx: 0.18, rPx: -1.3, rPy: 0, lP: -0.7, dP: 0 }],
   lewy:    [{ ty: 0.6, tx: 0.05, rLx: -0.6, rLy: 0, lL: -2.15 }, { ty: -0.65, tx: 0.24, rLx: -1.55, rLy: 0.2, lL: -0.05 }, { ty: -0.5, tx: 0.18, rLx: -1.3, rLy: 0, lL: -0.7 }],
 };
@@ -50,7 +51,7 @@ export function stawiajStopy(p, a, dt) {
     const a1 = acos(min(1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D))), kol = PI - acos(max(-1, min(1, (L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2)))), th = atan2(-d.z, -d.y) - a1;
     p['noga' + n].rotation.set(th, 0, asin(max(-0.6, min(0.6, d.x / d.length())))); p['kolano' + n].rotation.x = kol; p['stopa' + n].rotation.x = -(th + kol) - p.cialo.rotation.x + palce;
   }
-  p.obnizenie = max(0, min(0.3, (p.obnizenie ?? 0) + (brak > 0 ? brak * 0.5 : -dt * 0.35)));
+  p.obnizenie = max(0, min(0.15, (p.obnizenie ?? 0) + (brak > 0 ? brak * 0.5 : -dt * 0.35)));
 }
 
 // ---------- ragdoll ----------

@@ -194,3 +194,10 @@ test('skok: rycerz wraca na ziemię, w powietrzu cios wroga go mija, a uderzenie
   assert.ok(max > 0.8 && max < 1.5); assert.equal(g.y, 0); assert.equal(g.hp, 100);
   krok(s, DT, { skok: true, kat: 0 }); biegnij(s, 10, { kat: 0 }); krok(s, DT, { atak: true, kat: 0 }); assert.equal(g.akcja.ruch, 'grom'); const h = w.hp; let y = 9; for (let i = 0; i < 60 && w.hp === h; i++) { krok(s, DT, { kat: 0 }); y = g.y; } assert.ok(w.hp < h); assert.equal(y, 0);
 });
+
+test('rzucona włócznia: wbija się grotem w ziemię, a zabitego przebija i trafia następnego', () => {
+  const { s, g, w } = pojedynek(['wlocznia'], 'piechur', 6); w.x = 9; krok(s, DT, { rzut: true, cel: { x: 0, y: 0, z: 9 }, kat: 0 }); biegnij(s, 100, { cel: { x: 0, y: 0, z: 9 }, kat: 0 });
+  const l = s.lezace.find((q) => q.typ === 'wlocznia'); assert.ok(l?.wbita); assert.ok(l.wbita.dy < 0 && l.wbita.y > 0.05); assert.equal(bronGracza(g), 'piesc');
+  const p = pojedynek(['wlocznia'], 'piechur', 4); p.w.hp = 1; const d = dodajWroga(p.s, 'piechur', { x: 0, z: 7 }); Object.assign(d, { x: 0, z: 7, hp: 1e4, maxHp: 1e4, tarcza: false, ogluszony: 99 });
+  krok(p.s, DT, { rzut: true, cel: { x: 0, y: 1.2, z: 4 }, kat: 0 }); biegnij(p.s, 80, { cel: { x: 0, y: 1.2, z: 4 }, kat: 0 }); assert.ok(p.w.hp <= 0); assert.ok(d.hp < 1e4);
+});
