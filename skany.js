@@ -11,17 +11,18 @@ async function wczytajBryly() {
   for (const [n, o] of Object.entries(opis)) { const b = (g[n] = new THREE.BufferGeometry()); b.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dane, o.p, o.ile * 3), 3)); b.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(dane, o.n, o.ile * 4), 4, true)); b.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(dane, o.u, o.ile * 2), 2)); b.setIndex(new THREE.BufferAttribute(new Uint16Array(dane, o.i, o.ind), 1)); }
   return g;
 }
-export function wczytajSkany(rysownik) {
-  const lad = (obrot) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: obrot, premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+// oszczednie: tekstury, których z bliska nie widać w pełnej ostrości, mają połowę boku, czyli ćwierć pamięci karty.
+export function wczytajSkany(rysownik, oszczednie) {
+  const MALE = new Set(['drewno', 'metal', 'skora']), lad = (obrot, male) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: obrot, premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(male ? { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: 'high' } : {}) });
   const bryly = wczytajBryly(), model = new Set(['miecz', 'maczuga', 'topor', 'beczka', 'tarcza', 'tarczaOkucie', 'drzwi']);
-  for (const [nazwa, pliki] of Object.entries(PLIKI)) Promise.all(pliki.map((p) => lad(model.has(nazwa) ? 'from-image' : 'flipY').loadAsync(`./skany/${p}.jpg`))).then(async (obrazy) => {
+  return Promise.all(Object.entries(PLIKI).map(([nazwa, pliki]) => Promise.all(pliki.map((p) => lad(model.has(nazwa) ? 'from-image' : 'flipY', oszczednie && MALE.has(nazwa)).loadAsync(`./skany/${p}.jpg`))).then(async (obrazy) => {
     const s = {};
     for (const [i, o] of obrazy.entries()) {
       const co = pliki[i].split('_')[1] ?? 'kolor', t = (s[co] = new THREE.Texture(o)); t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
       if (nazwa === 'niebo') { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else { t.wrapT = THREE.RepeatWrapping; if (co === 'kolor') t.colorSpace = THREE.SRGBColorSpace; }
-      rysownik.initTexture(t); await new Promise((r) => setTimeout(r, 40)); // po jednej teksturze, żeby gra się nie zacięła
+      rysownik.initTexture(t); o.close(); await new Promise((r) => setTimeout(r, 40)); // po jednej teksturze, żeby gra się nie zacięła
     }
     if (model.has(nazwa)) { s.geo = (await bryly)[nazwa]; s.mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: s.kolor, normalMap: s.normalne, roughnessMap: s.arm, metalnessMap: s.arm, aoMap: s.arm, roughness: 1, metalness: 1, normalScale: new THREE.Vector2(1, -1) }); } // uv glTF rośnie w dół, stąd -1
     gotowe[nazwa] = s; for (const fn of czeka[nazwa] ?? []) fn(s); delete czeka[nazwa];
-  }).catch((e) => { console.warn('Skan niedostępny, zostaje wzór:', nazwa, e); delete PLIKI[nazwa]; delete czeka[nazwa]; });
+  }).catch((e) => { console.warn('Skan niedostępny, zostaje wzór:', nazwa, e); delete PLIKI[nazwa]; delete czeka[nazwa]; })));
 }

@@ -45,7 +45,7 @@ function zKrwia(m, krew) {
 }
 const D = THREE.DoubleSide, PBR = (o) => new THREE.MeshStandardMaterial({ side: D, ...o });
 export const KREW = PBR({ color: '#4d0205', roughness: 0.22 });
-const KOSC = PBR({ color: '#d8c9a8', roughness: 0.6 });
+export const KOSC = PBR({ color: '#d8c9a8', roughness: 0.6 });
 function materialy(o, krew) {
   const m = {
     stal: PBR({ color: o.stal ?? '#8d939b', metalness: 0.96, roughness: o.matowa ? 0.72 : 0.5, roughnessMap: T.rysy, bumpMap: T.rysy, bumpScale: 0.35 }), okucie: PBR({ color: o.okucie ?? '#b98a35', metalness: 0.95, roughness: 0.36 }),
@@ -110,7 +110,25 @@ export function scalGeo(l) {
 export function scal(g) {
   for (const d of [...g.children]) if (!d.isMesh) scal(d);
   const wg = new Map(); for (const m of g.children.filter((q) => q.isMesh)) { m.updateMatrix(); if (!wg.has(m.material)) wg.set(m.material, []); wg.get(m.material).push({ g: m.geometry, m: m.matrix }); g.remove(m); }
-  for (const [mat, l] of wg) { const m = new THREE.Mesh(scalGeo(l), mat); m.castShadow = !['okucie', 'oko', 'teczowka', 'czern', 'znak', 'zar', 'cialo'].includes(mat.name) || mat.userData.glowny; m.receiveShadow = true; g.add(m); }
+  for (const [mat, l] of wg) { const m = new THREE.Mesh(scalGeo(l), mat); m.castShadow = rzucaCien(mat); m.receiveShadow = true; g.add(m); }
+}
+function rzucaCien(mat) { return !['okucie', 'oko', 'teczowka', 'czern', 'znak', 'zar', 'cialo'].includes(mat.name) || !!mat.userData.glowny; }
+
+// Cała postać na wspólnym szkielecie: stawy są kośćmi, a każdy materiał to jedna siatka, więc karta ma kilka razy mniej wywołań.
+const kosciGrupy = (g) => { const k = []; g.traverse((q) => { if (!q.isMesh) k.push(q); }); return k; }, ZASIEG = new THREE.Sphere(V(0, 1, 0), 3.2);
+function zlacz(g) {
+  const t = g.getObjectByName('tarcza'); if (t) scal(t); // tarcza zostaje osobno: bywa chowana i podmieniana na skan
+  g.updateMatrixWorld(true); const kosci = kosciGrupy(g), nr = new Map(kosci.map((k, i) => [k, i])), wg = new Map(), siatki = [];
+  g.traverse((q) => { if (q.isMesh && q.parent !== t) siatki.push(q); });
+  for (const m of siatki) { if (!wg.has(m.material)) wg.set(m.material, []); wg.get(m.material).push({ g: m.geometry, m: m.matrixWorld, k: nr.get(m.parent) }); }
+  for (const m of siatki) m.removeFromParent();
+  for (const [mat, l] of wg) {
+    const geo = scalGeo(l), n = geo.attributes.position.count, ix = new Uint8Array(n * 4), wag = new Uint8Array(n * 4); let i = 0;
+    for (const q of l) for (let j = q.g.attributes.position.count; j--; i++) { ix[i * 4] = q.k; wag[i * 4] = 255; }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(ix, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(wag, 4, true));
+    const m = new THREE.SkinnedMesh(geo, mat); m.castShadow = rzucaCien(mat); m.receiveShadow = true; m.boundingSphere = ZASIEG; g.add(m);
+  }
+  g.userData.odwrotne = kosci.map((k) => k.matrixWorld.clone().invert());
 }
 
 // ---------- stroje ----------
@@ -207,7 +225,7 @@ function zbuduj(o, M) {
     } else { plyta(k, B([[-0.42, 0.046, 0.053, 0], [-0.3, 0.049, 0.055, -0.007], [-0.15, 0.062, 0.071, -0.014], [-0.09, 0.062, 0.069, -0.008]]), M.skora, { brzegi: [1] }); if (naga) { kosmyki(k, M.wlosy, 170, (a, c) => [V(sin(a * 6.28) * 0.066 * gr, -0.09 - c * 0.05, cos(a * 6.28) * 0.074 * gr), V(sin(a * 6.28), -1.3, cos(a * 6.28))], 0.06, 0.005); } else for (const y of [-0.16, -0.24, -0.32]) dodaj(k, new THREE.TorusGeometry(0.061 * gr, 0.005, 5, 20), M.znak, 0, y, -0.01, PI / 2 + 0.15); if (o.zbroja === 'kolcza') plyta(k, B([[-0.05, 0.056, 0.064, 0.006], [0.05, 0.057, 0.066, 0.006]]), M.stal, { kat: [-1.3, 1.3], brzegi: [0, 1], f: (a, y) => 1 + 0.12 * gs(a, 0, 0.5) * gs(y, 0, 0.04) }); }
     const s = staw(k, 'stopa' + n, 0, -0.435, 0), bt = pl ? M.stal : M.skora; const so = dodaj(s, skorupa(B([[-0.07, 0.018, 0.02], [-0.055, 0.035, 0.04], [0, 0.042, 0.05], [0.07, 0.046, 0.04], [0.13, 0.042, 0.028, 0.008], [0.175, 0.024, 0.017, 0.014], [0.19, 0.002, 0.002, 0.016]]), { seg: 24, f: pl ? (a, y) => 1 + 0.05 * (((y + 1) * 34) % 1) : null }), bt); so.rotation.x = PI / 2; so.position.y = 0.005; dodaj(s, pudlo(0.075 * gr, 0.012, 0.2), M.czern, 0, -0.037, 0.045); if (pl) { dodaj(s, walec(0.004, 0.004, 0.06, 6), M.okucie, 0, 0.01, -0.09, PI / 2); dodaj(s, kula(0.012, 8, 4), M.okucie, 0, 0.01, -0.12).scale.x = 0.25; }
   }
-  scal(g); return g;
+  zlacz(g); return g;
 }
 
 // ---------- tkanina (siatka punktów metodą Verleta, we współrzędnych świata) ----------
@@ -242,7 +260,7 @@ const szablony = new Map(), STAWY = ['cialo', 'tulow', 'glowa', 'ramieP', 'ramie
 export function postac(scena, rodzaj, wys = 1.8) {
   const o = STROJE[rodzaj], krew = { value: 0 };
   if (!szablony.has(rodzaj)) { const M = materialy(o, { value: 0 }); for (const k in M) M[k].name = k; M.cialo.userData.glowny = o.zbroja === 'naga'; szablony.set(rodzaj, zbuduj(o, M)); }
-  const g = szablony.get(rodzaj).clone(true), M = materialy(o, krew); g.traverse((q) => { if (q.isMesh) q.material = M[q.material.name]; }); g.scale.setScalar(wys / 1.85);
+  const wzor = szablony.get(rodzaj), g = wzor.clone(true), M = materialy(o, krew), szkielet = new THREE.Skeleton(kosciGrupy(g), wzor.userData.odwrotne), BEZ = new THREE.Matrix4(); g.traverse((q) => { if (q.isMesh) q.material = M[q.material.name]; if (q.isSkinnedMesh) q.bind(szkielet, BEZ); }); g.scale.setScalar(wys / 1.85);
   const p = { grupa: g, scena, krew, M, bron: null, typ: null, faza: los() * 6, chod: 0, czas: los() * 9, sprezyny: [], tkaniny: [], uciete: new Set(), gruby: o.gruby ?? 1, poz: V(), vx: 0, vz: 0, ax: 0, az: 0, ob: 0 };
   for (const n of STAWY) p[n] = g.getObjectByName(n) ?? null;
   const spr = (nazwa, k, c, sila, os = 'x', baza) => { const q = g.getObjectByName(nazwa); if (q) p.sprezyny.push({ q, k, c, sila, os, a: 0, v: 0, baza }); };
@@ -250,7 +268,7 @@ export function postac(scena, rodzaj, wys = 1.8) {
   for (const n of ['P', 'L']) spr('taszka' + n, 120, 7, 1.7, 'x', { noga: 'noga' + n }); spr('przylbica', 300, 9, 0.55); spr('kolczan', 150, 7, 0.9);
   // Zbiry dostają poobijaną tarczę ze skanu, rycerze i bossowie zachowują herby.
   if (p.tarcza && (o.matowa || rodzaj === 'tarczownik')) { const t = p.tarcza, mm = []; p.tarczaMat = mm; for (const n of ['tarcza', 'tarczaOkucie']) gdySkan(n, (q) => { if (n === 'tarcza') t.clear(); const k = dodaj(t, q.geo, zKrwia(q.mat.clone(), krew)); k.castShadow = k.receiveShadow = true; mm.push(k.material); }); }
-  p.usun = () => { g.removeFromParent(); for (const t of p.tkaniny) t.usun(); for (const k in M) M[k].dispose(); for (const q of p.tarczaMat ?? []) q.dispose(); p.bron?.traverse((q) => { if (q.isMesh && q.material.userData.wlasny) q.material.dispose(); }); };
+  p.usun = () => { g.removeFromParent(); szkielet.dispose(); for (const t of p.tkaniny) t.usun(); for (const k in M) M[k].dispose(); for (const q of p.tarczaMat ?? []) q.dispose(); p.bron?.traverse((q) => { if (q.isMesh && q.material.userData.wlasny) q.material.dispose(); }); };
   scena.add(g); g.updateMatrixWorld(true); const gr = o.gruby ?? 1;
   if (o.zbroja !== 'naga') for (const z of [1, -1]) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.cialo, 0.25 * gr, 0.44, 4, 6, -0.03, z * (o.zbroja === 'plytowa' ? 0.175 : 0.158) * gr, 0.25)); else for (const z of [1, -1]) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.cialo, 0.3 * gr, 0.5, 4, 6, -0.01, z * 0.15 * gr, 0.2));
   if (o.plaszcz) p.tkaniny.push(new Tkanina(scena, M.tkanina, p.tulow, o.plaszcz[0] * 0.76 * gr, o.plaszcz[1], 9, 11, 0.47, -0.19 * gr, 0.75));

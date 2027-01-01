@@ -4,7 +4,7 @@ import { ARENA, BRONIE, RYCERZ, WROGOWIE, CEL_FALI, SZARZA, DARY, PULAPKA, pogod
 import { nowySwiat, krok, bronGracza, najblizszaBron, celZPomoca, namierz, wybierzDar, dodajGracza, usunGracza, przewiduj } from './logika.js';
 import { pakujWe, czytajWe, wezWejscia, dodajWejscia, zmiesc, czytajStan, wpiszStan, plyn } from './pakiet.js';
 import { siec, na, wyslij, stworz, dolacz, zakoncz, DOBRY_KOD } from './siec.js';
-import { postac, trzymaj, animuj, odetnij, KREW, PLUSK } from './postac.js';
+import { postac, trzymaj, animuj, odetnij, KREW, KOSC, PLUSK } from './postac.js';
 import { modelBroni } from './bronie.js';
 import { zbudujArene } from './arena.js';
 import { Niebo, Obraz, MOKRO } from './grafika.js';
@@ -14,13 +14,13 @@ import { wczytajSkany } from './skany.js';
 import * as dzwiek from './dzwiek.js';
 import { AKCJE, domyslne, kodKlawisza, zajety, akcjaKodu, przypisz, odczytaj, nazwaKodu } from './klawisze.js';
 
-const $ = (q) => document.querySelector(q), { PI, sin, cos, min, max } = Math, KROK = 1 / 60, KLUCZ = 'rycerz3d-rekord';
+const $ = (q) => document.querySelector(q), { PI, sin, cos, min, max } = Math, KROK = 1 / 60, KLUCZ = 'rycerz3d-rekord', KLUCZ_J = 'rycerz3d-jakosc';
 const rysownik = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 rysownik.shadowMap.enabled = true; rysownik.shadowMap.type = THREE.PCFShadowMap; rysownik.info.autoReset = true;
 document.body.prepend(rysownik.domElement);
 const scena = new THREE.Scene(), kamera = new THREE.PerspectiveCamera(62, 1, 0.1, 1000);
 
-wczytajSkany(rysownik);
+let skanyGotowe = false; const zapasowi = []; wczytajSkany(rysownik, (() => { try { return localStorage.getItem('rycerz3d-grafika') !== 'ultra'; } catch { return true; } })()).then(() => { for (const p of zapasowi) { const t = p.typ; trzymaj(p, null); trzymaj(p, t); } skanyGotowe = true; }); // broń w ręku to kopia sprzed skanów, więc trzeba ją wziąć od nowa
 const niebo = new Niebo(rysownik, scena), arena = zbudujArene(scena, rysownik), obraz = new Obraz(rysownik), czastki = new Czastki(scena);
 const blyskW = new THREE.PointLight('#ff9a40', 0, 26, 1.4); scena.add(blyskW);
 
@@ -138,18 +138,19 @@ function slad(p, moj) {
 }
 // Krew: krople w locie, plamy na piasku, fontanny z ran i odcięte części ciała.
 const ILE_K = 700, krople = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), KREW, ILE_K), kd = Array.from({ length: ILE_K }, () => ({ t: 0 })), ILE_P = 320, geoP = new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), siatkaPlam = new THREE.InstancedMesh(geoP, new THREE.MeshStandardMaterial({ color: '#4a0306', map: PLUSK, transparent: true, depthWrite: false, roughness: 0.75, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -2 }), ILE_P), plamy = Array.from({ length: ILE_P }, () => ({ x: 0, z: 0, r: 0, max: 0, k: 0 })), fontanny = [], kawalki = [], qt = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), OY = new THREE.Vector3(0, 1, 0);
+const matSpal = new THREE.MeshBasicMaterial({ color: '#0a0705', map: PLUSK, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), doRozgrzania = [], rozgrzane = []; let zywe = 1;
 let nk = 0, np = 0, plamyBrudne = true; krople.frustumCulled = siatkaPlam.frustumCulled = false; siatkaPlam.receiveShadow = true; scena.add(krople, siatkaPlam);
 function plama(x, z, r, rosnie = 0) { if (zapadniaW(x, z, r * 0.5)) return; plamy[np] = { x, z, r: rosnie ? r * 0.15 : r, max: r, k: Math.random() * 6.28, rosnie }; np = (np + 1) % ILE_P; plamyBrudne = true; }
 function tryskaj(x, y, z, kat, ile, v, rozrzut = 0.7, gora = 1.4) { for (let i = 0; i < ile; i++) { const a = kat + (Math.random() - 0.5) * 2 * rozrzut, q = v * (0.25 + Math.random()); Object.assign(kd[nk], { dno: y < 0 ? 0.01 - PULAPKA.zapadnia.gleb : 0.01, x, y, z, vx: sin(a) * q, vy: gora * (Math.random() * 1.6 - 0.2), vz: cos(a) * q, t: 1.6, r: 0.006 + Math.random() ** 3 * 0.024 }); nk = (nk + 1) % ILE_K; } }
 function krokKrwi(d) {
   for (const f of fontanny) { f.t -= d; f.o.getWorldPosition(v1); f.o.getWorldQuaternion(qt); v2.set(0, f.znak, 0).applyQuaternion(qt); const puls = 0.55 + 0.45 * sin(f.t * 17), sila = f.t / f.czas; f.reszta += d * 150 * sila * puls; while (f.reszta > 1) { f.reszta--; const q = (1 + Math.random()) * 1.5 * sila * puls; Object.assign(kd[nk], { dno: v1.y < 0 ? 0.01 - PULAPKA.zapadnia.gleb : 0.01, x: v1.x, y: v1.y, z: v1.z, vx: v2.x * q + (Math.random() - 0.5) * 0.9, vy: v2.y * q + Math.random() * 0.8, vz: v2.z * q + (Math.random() - 0.5) * 0.9, t: 1.5, r: 0.007 + Math.random() ** 2 * 0.017 }); nk = (nk + 1) % ILE_K; } }
   while (fontanny[0]?.t <= 0) fontanny.shift();
-  for (let i = 0; i < ILE_K; i++) {
+  const leca = kd.some((p) => p.t > 0); if (leca || zywe) for (let i = 0; i < ILE_K; i++) { // ostatni raz liczy się jeszcze po wylądowaniu, żeby krople zniknęły
     const p = kd[i]; let r = 0;
     if (p.t > 0) { p.t -= d; p.vy -= 9.8 * d; p.x += p.vx * d; p.y += p.vy * d; p.z += p.vz * d; r = p.r; if (p.y < p.dno) { p.t = 0; r = 0; if (p.dno > 0 && Math.random() < 0.3) plama(p.x, p.z, 0.05 + p.r * 9 * Math.random()); } }
     v1.set(p.vx || 0, p.vy || 0, p.vz || 1); const l = v1.length(); qt.setFromUnitVectors(OY, v1.normalize()); mac.compose(v2.set(p.x || 0, p.y || -5, p.z || 0), qt, v1.set(r, r * (1 + min(3.5, l * 0.6)), r)); krople.setMatrixAt(i, mac);
   }
-  krople.instanceMatrix.needsUpdate = true;
+  if (leca || zywe) krople.instanceMatrix.needsUpdate = true; zywe = leca; krople.visible = leca;
   for (const p of plamy) if (p.rosnie && p.r < p.max) { p.r = min(p.max, p.r + d * p.max / p.rosnie); plamyBrudne = true; }
   if (plamyBrudne) { plamy.forEach((p, i) => { qt.setFromAxisAngle(OY, p.k); mac.compose(v1.set(p.x, 0.012 + i * 0.00004, p.z), qt, v2.set(p.r * 2, 1, p.r * 2)); siatkaPlam.setMatrixAt(i, mac); }); siatkaPlam.instanceMatrix.needsUpdate = true; plamyBrudne = false; }
   for (const q of kawalki) {
@@ -158,15 +159,27 @@ function krokKrwi(d) {
     const R = Math.hypot(o.x, o.z); if (R > ARENA - 0.3) { o.x *= (ARENA - 0.3) / R; o.z *= (ARENA - 0.3) / R; q.vx *= -0.3; q.vz *= -0.3; } const dno = podloga(o); if (o.y > -0.1) odsun(o, q.r, o.y); else { const p = zapadniaW(o.x, o.z, 0.5), m = p ? p.r - q.r : 0; if (p) { o.x = p.x + max(-m, min(m, o.x - p.x)); o.z = p.z + max(-m, min(m, o.z - p.z)); } }
     if (o.y < q.r + dno) { o.y = q.r + dno; if (q.vy < -1 && !q.deska) plama(o.x, o.z, 0.1 + Math.random() * 0.12); q.vy *= -0.32; q.vx *= 0.6; q.vz *= 0.6; q.w *= 0.55; if (Math.abs(q.vy) < 0.35) { q.lezy = true; v1.set(0, 1, 0).applyQuaternion(q.o.quaternion); if (!q.glowa) { qt.setFromUnitVectors(v1, v2.set(v1.x, 0, v1.z).normalize()); q.o.quaternion.premultiply(qt); } if (!q.deska) plama(o.x, o.z, 0.24, 2); } }
   }
-  while (kawalki.length > 44) scena.remove(kawalki.shift().o);
+  while (kawalki.length > 44) usunKawalek(kawalki.shift());
 }
 krokKrwi(0);
 // Modele i shadery wrogów powstają przed startem, żeby gra nie zacinała się przy ich pierwszym wejściu.
-{ const zapas = Object.keys(WROGOWIE).map((r, i) => { const p = postac(scena, r); trzymaj(p, WROGOWIE[r].bron); p.grupa.position.set(i - 4, 0, 6); return p; }); kamera.position.set(0, 2, -4); kamera.lookAt(0, 1, 6); obraz.rozmiar(64, 64); rysownik.setSize(64, 64); obraz.rysuj(scena, kamera, niebo, 0, 0, 0); for (const p of zapas) { p.grupa.removeFromParent(); for (const q of p.tkaniny) q.siatka.removeFromParent(); } }
+{ const zapas = [...Object.keys(WROGOWIE).map((r) => [r, WROGOWIE[r].bron]), ...Object.keys(BRONIE).map((b) => ['rycerz', b])].map(([r, b], i) => { const p = postac(scena, r); trzymaj(p, b); p.grupa.position.set(i - 4, 0, 6); return p; }); zapasowi.push(...zapas); kamera.position.set(0, 2, -4); kamera.lookAt(0, 1, 6); obraz.rozmiar(64, 64); rysownik.setSize(64, 64); obraz.rysuj(scena, kamera, niebo, 0, 0, 0); for (const p of zapas) { p.grupa.removeFromParent(); for (const q of p.tkaniny) q.siatka.removeFromParent(); }
+  // Skany zmieniają shadery, dlatego po ich pobraniu każdy wróg i przedmiot rysuje się raz jeszcze w menu, po jednym na klatkę. Wzorce zostają w pamięci, inaczej karta zapomniałaby shadery.
+  doRozgrzania.push(...zapas.map((p) => [p.grupa, ...p.tkaniny.map((q) => q.siatka)]), ...[...Object.keys(BRONIE), 'strzaly', 'mikstura', 'beczka', 'strzala'].map((t) => [modelBroni(t)]), [new THREE.Mesh(geoP, KREW), new THREE.Mesh(geoP, KOSC), new THREE.Mesh(geoP, matSpal)]); }
+function rozgrzej(wszystko) {
+  if (!doRozgrzania.length || !skanyGotowe) return; const ile = wszystko ? doRozgrzania.length : 1, l = doRozgrzania.splice(0, ile).flat(), poz = kamera.position.clone(), kat = kamera.quaternion.clone();
+  for (const o of l) { if (!o.isMesh) o.position.set((l.indexOf(o) % 7) - 3, 0, 6); scena.add(o); } kamera.position.set(0, 2, -4); kamera.lookAt(0, 1, 6); niebo.sledz(0, 6); rysownik.shadowMap.needsUpdate = true;
+  // Na koniec cała arena naraz, także to, co ukryte albo za plecami: inaczej karta dostawałaby to dopiero przy obrocie kamery.
+  const stan = [], pokaz = (o) => { stan.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; }; if (doRozgrzania.length) for (const o of l) o.traverse(pokaz); else { scena.traverse(pokaz); obraz.pSm.rysuj(rysownik, obraz.sm); }
+  obraz.rysuj(scena, kamera, niebo, 0, 0, 0); for (const [o, w, f] of stan) { o.visible = w; o.frustumCulled = f; } for (const o of l) o.removeFromParent(); rozgrzane.push(...l); kamera.position.copy(poz); kamera.quaternion.copy(kat);
+}
+// Odcięta część to nadal kość w siatce ciała: znika przez zmniejszenie do zera, a razem z ciałem znika też ona.
+function usunKawalek(q) { q.o.scale.setScalar(0); q.o.updateMatrixWorld(true); scena.remove(q.o); }
+function usunCialo(p) { for (let i = kawalki.length; i--;) if (kawalki[i].p === p) usunKawalek(kawalki.splice(i, 1)[0]); p.usun(); }
 function utnij(p, czesc, kat) {
   const u = odetnij(p, czesc); if (!u) return;
   const gl = czesc === 'glowa', b = kat + PI / 2 * (Math.random() < 0.5 ? 1 : -1); u.rana.getWorldPosition(v1);
-  kawalki.push({ o: u.obiekt, vx: sin(kat) * 1.6 + sin(b) * 1.3, vy: gl ? 3.4 : 2.4, vz: cos(kat) * 1.6 + cos(b) * 1.3, w: 5 + Math.random() * 6, os: new THREE.Vector3(cos(kat), 0.3, -sin(kat)).normalize(), r: gl ? 0.1 : 0.06, t: 0, glowa: gl });
+  kawalki.push({ p, o: u.obiekt, vx: sin(kat) * 1.6 + sin(b) * 1.3, vy: gl ? 3.4 : 2.4, vz: cos(kat) * 1.6 + cos(b) * 1.3, w: 5 + Math.random() * 6, os: new THREE.Vector3(cos(kat), 0.3, -sin(kat)).normalize(), r: gl ? 0.1 : 0.06, t: 0, glowa: gl });
   tryskaj(v1.x, v1.y, v1.z, kat, 70, 3.2, 1.2, 2.2); fontanny.push({ o: u.rana, t: gl ? 3.2 : 2.4, czas: gl ? 3.2 : 2.4, znak: gl ? 1 : -1, reszta: 0 });
 }
 const komunikat = (t, ms) => napisz(t, ms);
@@ -224,7 +237,7 @@ function pokazZdarzenie(e, moje, G) {
 }
 // Podpowiedź pokazujemy raz na grę.
 const pokazane = new Set(); function podpowiedz(id, t) { if (pokazane.has(id)) return; pokazane.add(id); komunikat(t, 3600); }
-function plamaSpal(x, z) { const m = new THREE.Mesh(geoP, new THREE.MeshBasicMaterial({ color: '#0a0705', map: PLUSK, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); m.scale.setScalar(3.6); m.position.set(x, 0.011, z); m.rotation.y = x * 7; scena.add(m); spalenizna.push(m); if (spalenizna.length > 8) scena.remove(spalenizna.shift()); }
+function plamaSpal(x, z) { const m = new THREE.Mesh(geoP, matSpal); m.scale.setScalar(3.6); m.position.set(x, 0.011, z); m.rotation.y = x * 7; scena.add(m); spalenizna.push(m); if (spalenizna.length > 8) scena.remove(spalenizna.shift()); }
 const spalenizna = [], geoDeska = new THREE.BoxGeometry(0.12, 0.025, 0.7), matObrecz = new THREE.MeshStandardMaterial({ color: '#4a4c50', metalness: 0.9, roughness: 0.5 });
 let czasCombo; function combo(t) { const k = $('#combo'); k.textContent = t; k.classList.remove('nowe'); void k.offsetWidth; k.classList.add('nowe'); clearTimeout(czasCombo); czasCombo = setTimeout(() => { k.textContent = ''; }, 1100); }
 function zapiszRekord() { if (s.gracze.length < 2 && s.punkty > rekord) { rekord = Math.round(s.punkty); try { localStorage.setItem(KLUCZ, rekord); } catch { /* bez zapisu */ } } }
@@ -287,7 +300,7 @@ function synchronizuj(dt) {
     if (!q.plama && q.p.rag.uderzyl) { q.plama = true; plama(m.x, m.z, 0.75, 5); wstrzas = max(wstrzas, 0.03); czastki.kurz(m.x, m.z, 12, 1.4, 0.6); dzwiek.graj('cialo', 0.6); }
     if (q.t > 12) q.p.cialo.position.y -= (q.t - 12) * 0.4;
   }
-  while (padajacy.length > 7 || padajacy[0]?.t > 13.5) padajacy.shift().p.usun();
+  while (padajacy.length > 7 || padajacy[0]?.t > 13.5) usunCialo(padajacy.shift().p);
   znacznik.visible = !!wrogCel && !(wrogCel.dol > 0) && s.stan !== 'koniec'; if (wrogCel) { znacznik.position.set(wrogCel.x, 0.03, wrogCel.z); znacznik.scale.setScalar(wrogCel.r * 2.6); }
   rycerz.krew.value = max(0, rycerz.krew.value - dt * 0.006);
 }
@@ -431,19 +444,21 @@ $('#rozlacz').addEventListener('click', () => { const gosc = wSwiecie || siec.go
 $('#kopiuj').addEventListener('click', async () => { const l = `${location.origin}${location.pathname}#gra=${siec.kod}`; try { await navigator.clipboard.writeText(l); razemInfo('Link skopiowany. Wyślij go znajomemu.'); } catch { razemInfo(l); } });
 
 // ---------- pętla ----------
-// Jakość: ultra trzyma pełną rozdzielczość, auto schodzi niżej, gdy średnia klatka trwa za długo.
-let tryb = 'auto', jakosc = 1.5, klatek = 0, odKiedy = 0, powroty = 0; try { tryb = localStorage.getItem('rycerz3d-grafika') || 'auto'; } catch { /* bez zapisu */ }
-function ustawTryb(t) { tryb = t; jakosc = t === 'ultra' ? max(1, devicePixelRatio) : min(devicePixelRatio, t === 'szybka' ? 1 : 1.25); obraz.probki(t === 'ultra' ? 8 : t === 'szybka' ? 2 : 4); klatek = odKiedy = powroty = 0; const c = niebo.slonce.shadow, n = t === 'ultra' ? 4096 : t === 'szybka' ? 1536 : 2560; if (c.mapSize.x !== n) { c.mapSize.set(n, n); c.map?.dispose(); c.map = null; } try { localStorage.setItem('rycerz3d-grafika', t); } catch { /* bez zapisu */ } rozmiar(); }
+// Jakość: ultra trzyma pełną rozdzielczość, auto schodzi niżej, gdy gra gubi klatki, i pamięta to na następny raz.
+let tryb = 'auto', jakosc = 1.5, klatek = 0, dlugie = 0, odKiedy = 0, powroty = 0, zaciecia = 0; try { tryb = localStorage.getItem('rycerz3d-grafika') || 'auto'; } catch { /* bez zapisu */ }
+function ustawTryb(t) { tryb = t; jakosc = t === 'ultra' ? max(1, devicePixelRatio) : min(devicePixelRatio, t === 'szybka' ? 1 : 1.25); if (t === 'auto') try { jakosc = min(jakosc, max(0.75, +localStorage.getItem(KLUCZ_J) || 9)); } catch { /* bez zapisu */ } obraz.probki(t === 'ultra' ? 8 : 2); klatek = odKiedy = powroty = 0; const c = niebo.slonce.shadow, n = t === 'ultra' ? 4096 : t === 'szybka' ? 1536 : 2048; if (c.mapSize.x !== n) { c.mapSize.set(n, n); c.map?.dispose(); c.map = null; } try { localStorage.setItem('rycerz3d-grafika', t); } catch { /* bez zapisu */ } rozmiar(); }
 $('#grafika').value = tryb; $('#grafika').addEventListener('change', (e) => ustawTryb(e.target.value));
+function zmienJakosc(j) { jakosc = max(0.75, min(devicePixelRatio, 1.25, j)); try { localStorage.setItem(KLUCZ_J, jakosc.toFixed(2)); } catch { /* bez zapisu */ } rozmiar(); }
 function rozmiar() { rysownik.setPixelRatio(jakosc); rysownik.setSize(innerWidth, innerHeight); obraz.rozmiar(rysownik.domElement.width, rysownik.domElement.height); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); }
 addEventListener('resize', rozmiar); ustawTryb(tryb);
 let ostatni = performance.now(), czas = 0, graOd = 0, nrKlatki = 0;
 function klatka(teraz) {
   const przerwa = teraz - ostatni, dt = min(0.1, przerwa / 1000); ostatni = teraz; czas += dt;
-  // Klatka dłuższa niż ćwierć sekundy to przepełniona karta: od razu niżej i bez powrotów. Pierwsze dwie sekundy to rozruch, a przerwa ponad 3 s to przełączona karta przeglądarki.
+  // Pojedynczy długi przestój to jeszcze nie słaba karta; dopiero trzeci obniża jakość bez powrotów. Przerwa ponad 3 s to przełączona karta przeglądarki.
   graOd = gra ? graOd || teraz : 0;
-  if (gra && tryb === 'auto' && przerwa > 250 && przerwa < 3000 && teraz - graOd > 2000) { powroty = 3; odKiedy = 0; if (jakosc > 0.8) { jakosc = max(0.8, jakosc * 0.85); obraz.probki(2); rozmiar(); } }
-  if (gra && tryb === 'auto') { if (!odKiedy || teraz - odKiedy > 4000) { odKiedy = teraz; klatek = 0; } klatek++; if (teraz - odKiedy > 1800) { const sr = (teraz - odKiedy) / klatek; odKiedy = teraz; klatek = 0; if (sr > 21 && jakosc > 0.95) { jakosc = max(0.95, jakosc * (sr > 30 ? 0.78 : 0.88)); if (jakosc < 1.2) obraz.probki(2); rozmiar(); } else if (sr < 17.2 && jakosc < 1.4 && powroty < 1) { powroty++; jakosc *= 1.12; rozmiar(); } } } else odKiedy = 0;
+  if (gra && tryb === 'auto' && przerwa > 250 && przerwa < 3000 && teraz - graOd > 2000) { odKiedy = 0; if (++zaciecia % 3 === 0) { powroty = 3; zmienJakosc(jakosc * 0.85); } }
+  if (gra && tryb === 'auto') { if (!odKiedy || teraz - odKiedy > 4000) { odKiedy = teraz; klatek = dlugie = 0; } else { klatek++; if (przerwa > 25) dlugie++; } if (teraz - odKiedy > 2000) { const sr = (teraz - odKiedy) / klatek, gubi = dlugie / klatek; odKiedy = teraz; klatek = dlugie = 0; if ((sr > 19 || gubi > 0.08) && jakosc > 0.75) { powroty++; zmienJakosc(jakosc * (sr > 28 ? 0.75 : 0.88)); } else if (sr < 17.2 && gubi < 0.01 && jakosc < min(devicePixelRatio, 1.25) && powroty < 1) zmienJakosc(jakosc * 1.1); } } else odKiedy = 0;
+  if (doRozgrzania.length) rozgrzej(gra);
   const stoi = naCoCzekam(), rusza = gra && !wybor && !stoi;
   if (siec.gosc) krokGoscia(dt, rusza); else if (rusza) {
     if (zatrzymanie > 0) zatrzymanie -= dt; else zapas += dt * tempo; tempo = min(1, tempo + dt * 0.55);
@@ -466,4 +481,6 @@ function klatka(teraz) {
   hud(); obraz.rysuj(scena, kamera, niebo, czas, bol, s.gracz.szalCzas > 0 ? 1 : 0); requestAnimationFrame(klatka);
 }
 pokazKlawisze(); menu('Arena Rycerza', $('#opis').textContent, 'Wejdź na arenę'); requestAnimationFrame(klatka);
-window.arenaTest = { get s() { return s; }, ustaw(y, p) { yaw = kc = y; pochyl = p; bezMyszy = -1e9; }, rysownik, kamera, rycerz, wrogowie, utnij, scena, niebo, obraz, czastki, wezDar };
+// Wejście otwiera się, gdy shadery są gotowe; przy bardzo wolnym łączu po 15 s i tak.
+{ const g = $('#graj'), napis = g.textContent, otworz = () => { clearInterval(co); if (g.textContent === CZEKA) g.textContent = napis; g.disabled = false; g.focus(); }, CZEKA = 'Przygotowuję arenę…', od = performance.now(); g.disabled = true; g.textContent = CZEKA; const co = setInterval(() => { if ((skanyGotowe && !doRozgrzania.length) || performance.now() - od > 15000) otworz(); }, 100); }
+window.arenaTest = { get s() { return s; }, ustaw(y, p) { yaw = kc = y; pochyl = p; bezMyszy = -1e9; }, rysownik, kamera, rycerz, wrogowie, utnij, scena, niebo, obraz, czastki, wezDar, get gotowe() { return skanyGotowe && !doRozgrzania.length; } };
